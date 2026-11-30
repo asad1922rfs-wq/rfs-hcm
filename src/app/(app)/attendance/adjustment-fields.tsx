@@ -43,8 +43,8 @@ export function AdjustmentFields({
         </NativeSelect>
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Check-in" name="checkIn" type="time" defaultValue={defaults?.checkIn ?? ""} errors={errors?.checkIn} hint="Empty = machine's check-in" />
-        <Field label="Check-out" name="checkOut" type="time" defaultValue={defaults?.checkOut ?? ""} errors={errors?.checkOut} hint="Empty = machine's check-out · 12:00 = midnight" />
+        <Field label="Check-in" name="checkIn" type="time" defaultValue={defaults?.checkIn ?? ""} errors={errors?.checkIn} hint={usualShiftName === undefined ? "Empty = machine's check-in" : "Empty = keep current check-in"} />
+        <Field label="Check-out" name="checkOut" type="time" defaultValue={defaults?.checkOut ?? ""} errors={errors?.checkOut} hint={`${usualShiftName === undefined ? "Empty = machine's check-out" : "Empty = keep current check-out"} · 12:00 = midnight`} />
       </div>
       {shifts.length > 0 && (
         <Field label="Shift for this day" name="shiftId" errors={errors?.shiftId} hint="Late / early for this day only is judged against the chosen shift. Times are not filled in.">

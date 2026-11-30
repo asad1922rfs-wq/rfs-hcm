@@ -138,10 +138,15 @@ export async function saveAttendanceAdjustment(actor: Actor, input: AdjustmentIn
   if (employee.exitDate && date > toDateOnlyString(employee.exitDate)) throw new AppError("That date is after the employee's exit date.");
 
   const shiftStart = shiftStartFor(chosenShift ?? employee.shift ?? (await defaultShift()), date);
-  const { checkIn, checkOut } = resolveTimes(date, input, shiftStart);
+  const resolved = resolveTimes(date, input, shiftStart);
   const workDate = new Date(`${date}T00:00:00Z`);
   const key = { employeeId_workDate: { employeeId: employee.id, workDate } };
   const before = await db.attendanceDay.findUnique({ where: key });
+  // The dialog opens empty: a time left empty keeps an earlier correction's time (the machine's if there is none).
+  const previous = await db.attendanceAdjustment.findUnique({ where: key, select: { checkIn: true, checkOut: true } });
+  const checkIn = resolved.checkIn ?? previous?.checkIn ?? null;
+  const checkOut = resolved.checkOut ?? previous?.checkOut ?? null;
+  if (checkIn && checkOut && checkOut <= checkIn) throw new AppError("Check-out must be after check-in.");
   const data = { checkIn, checkOut, ...adjustmentData(input, chosenShift, actor.userId) };
   await db.attendanceAdjustment.upsert({ where: key, create: { employeeId: employee.id, workDate, ...data }, update: data });
   // The next day too: a changed shift can move that night's after-midnight check-out between the two days.

@@ -52,7 +52,6 @@ export function AdjustDialog({ row, today, shifts = [] }: { row: RegisterRow; to
             date={date}
             shifts={shifts}
             usualShiftName={row.usualShiftName}
-            defaults={row.adjustment ? { checkIn: row.adjustment.checkIn, checkOut: row.adjustment.checkOut, reason: row.adjustment.reason, category: row.adjustment.category, excused: row.adjustment.excused, shiftId: row.adjustment.shiftId } : undefined}
           />
           <div className="flex justify-end">
             <Button type="submit" disabled={saving}>{saving && <Loader2 className="size-4 animate-spin" />} Save</Button>
