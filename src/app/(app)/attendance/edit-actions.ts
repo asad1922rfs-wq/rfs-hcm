@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireActor } from "@/server/auth/session";
 import { formObject, runAction } from "@/server/action";
 import {
-  ADJUSTMENT_CATEGORIES, bulkRemoveAttendanceAdjustments, bulkSaveAttendanceAdjustments, removeAttendanceAdjustment, saveAttendanceAdjustment,
+  ADJUSTMENT_CATEGORIES, bulkRemoveAttendanceAdjustments, dayEditInfo, type DayEditInfo, bulkSaveAttendanceAdjustments, removeAttendanceAdjustment, saveAttendanceAdjustment,
 } from "@/server/services/attendance-edit";
 import type { ActionResult } from "@/server/errors";
 
@@ -28,6 +28,12 @@ function refresh(employeeIds: string[]) {
   revalidatePath("/attendance");
   revalidatePath("/dashboard");
   for (const id of employeeIds.slice(0, 50)) revalidatePath(`/employees/${id}`);
+}
+
+/** Loads the saved correction and current times when the date in the edit dialog changes. */
+export async function dayEditInfoAction(employeeId: string, date: string): Promise<DayEditInfo | null> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return dayEditInfo(await requireActor(), employeeId, date);
 }
 
 export async function saveAdjustmentAction(employeeId: string, _prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
