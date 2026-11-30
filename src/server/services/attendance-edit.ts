@@ -127,31 +127,6 @@ function shiftStartFor(shift: ShiftWithOverrides | null, date: string): number |
   return shift ? ruleForDate({ ...shift, overrides: shift.dayOverrides, graceSteps: shift.graceSteps }, date).startMinute : null;
 }
 
-export type DayEditInfo = {
-  adjustment: { checkIn: string | null; checkOut: string | null; reason: string; category: string; excused: boolean; shiftId: string | null } | null;
-  /** The day's current times as attendance shows them (machine or corrected). */
-  checkIn: string | null;
-  checkOut: string | null;
-};
-
-/** What the edit dialog shows for an employee on a date: the saved correction (if any) and the current times. */
-export async function dayEditInfo(actor: Actor, employeeId: string, dateStr: string): Promise<DayEditInfo> {
-  assertPermission(actor, "attendance.edit", "all");
-  const date = toDateOnlyString(parseDateOnly(dateStr));
-  const workDate = new Date(`${date}T00:00:00Z`);
-  const [a, day] = await Promise.all([
-    db.attendanceAdjustment.findUnique({ where: { employeeId_workDate: { employeeId, workDate } } }),
-    db.attendanceDay.findUnique({ where: { employeeId_workDate: { employeeId, workDate } }, select: { firstIn: true, lastOut: true } }),
-  ]);
-  return {
-    adjustment: a
-      ? { checkIn: localTime(a.checkIn, date)?.time ?? null, checkOut: localTime(a.checkOut, date)?.time ?? null, reason: a.reason, category: a.category, excused: a.excused, shiftId: a.shiftId }
-      : null,
-    checkIn: localTime(day?.firstIn ?? null, date)?.time ?? null,
-    checkOut: localTime(day?.lastOut ?? null, date)?.time ?? null,
-  };
-}
-
 export async function saveAttendanceAdjustment(actor: Actor, input: AdjustmentInput & { employeeId: string; date: string }) {
   const { date, shift: chosenShift } = await validateAdjustment(actor, input.date, input);
   const employee = await db.employee.findUnique({
