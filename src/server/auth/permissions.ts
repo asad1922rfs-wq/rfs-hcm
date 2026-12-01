@@ -35,6 +35,8 @@ export const PERMISSIONS = {
   "loan.manage": { group: "Loans", label: "Add, approve, adjust installments, record repayments and cancel loans", scopes: ["all"] },
   "document.read": { group: "Documents", label: "View and download employee documents", scopes: SCOPES },
   "document.manage": { group: "Documents", label: "Upload and delete employee documents", scopes: ["all"] },
+  "sales.read": { group: "Sales", label: "View daily sales, USD totals and the sales Excel report", scopes: ["all"] },
+  "sales.manage": { group: "Sales", label: "Add, edit and delete daily sales entries", scopes: ["all"] },
   "report.read": { group: "Reports", label: "View and export reports", scopes: ["team", "department", "all"] },
   "settings.company": { group: "Administration", label: "Company settings", scopes: ["all"] },
   "settings.organisation": { group: "Administration", label: "Departments, designations, shifts", scopes: ["all"] },
@@ -100,7 +102,7 @@ export const SYSTEM_ROLES = {
     permissions: [
       "employee.read:all", "salary.read:all", "bank.read:all", "attendance.read:all", "attendance.request:self",
       "leave.read:self", "leave.request:self", "payroll.read:all", "payroll.approve:all", "payslip.read:all", "report.read:all",
-      "loan.read:all", "loan.manage:all", "document.read:self",
+      "loan.read:all", "loan.manage:all", "document.read:self", "sales.read:all", "sales.manage:all",
     ],
   },
   MANAGER: {

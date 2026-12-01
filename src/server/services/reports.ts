@@ -268,18 +268,18 @@ export async function reportEmployeeOptions(actor: Actor) {
 
 export type ReportFile = { buffer: Buffer; filename: string };
 
-type Column = { header: string; key: string; width: number; numFmt?: string };
+export type Column = { header: string; key: string; width: number; numFmt?: string };
 
-const HEADER_ROW = 5;
+export const HEADER_ROW = 5;
 const PKR = "#,##0";
 
-async function companyName() {
+export async function companyName() {
   const c = await db.company.findFirst({ select: { legalName: true } });
   return c?.legalName ?? "RFS HCM";
 }
 
 /** A sheet with company name, report title and period on top, then a bold, frozen, filterable header row. */
-function addSheet(wb: ExcelJS.Workbook, name: string, top: { company: string; title: string; period: string }, columns: Column[]) {
+export function addSheet(wb: ExcelJS.Workbook, name: string, top: { company: string; title: string; period: string }, columns: Column[]) {
   const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: HEADER_ROW }] });
   ws.columns = columns.map((c) => ({ key: c.key, width: c.width }));
   ws.getCell("A1").value = top.company;
@@ -298,7 +298,7 @@ function addSheet(wb: ExcelJS.Workbook, name: string, top: { company: string; ti
   return ws;
 }
 
-function addRows(ws: ExcelJS.Worksheet, columns: Column[], rows: Record<string, unknown>[]) {
+export function addRows(ws: ExcelJS.Worksheet, columns: Column[], rows: Record<string, unknown>[]) {
   for (const r of rows) {
     const row = ws.addRow(r);
     for (const c of columns) if (c.numFmt) row.getCell(c.key).numFmt = c.numFmt;
@@ -306,7 +306,7 @@ function addRows(ws: ExcelJS.Worksheet, columns: Column[], rows: Record<string, 
 }
 
 /** Bold totals row with SUM formulas (and their values, for viewers that do not recalculate). */
-function addTotals(ws: ExcelJS.Worksheet, columns: Column[], rows: Record<string, unknown>[], labelKey: string, sumKeys: readonly string[]) {
+export function addTotals(ws: ExcelJS.Worksheet, columns: Column[], rows: Record<string, unknown>[], labelKey: string, sumKeys: readonly string[]) {
   const first = HEADER_ROW + 1;
   const last = HEADER_ROW + rows.length;
   const values: Record<string, unknown> = { [labelKey]: "TOTAL" };
@@ -320,11 +320,11 @@ function addTotals(ws: ExcelJS.Worksheet, columns: Column[], rows: Record<string
   for (const c of columns) if (c.numFmt) row.getCell(c.key).numFmt = c.numFmt;
 }
 
-async function toFile(wb: ExcelJS.Workbook, filename: string): Promise<ReportFile> {
+export async function toFile(wb: ExcelJS.Workbook, filename: string): Promise<ReportFile> {
   return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), filename };
 }
 
-function newWorkbook() {
+export function newWorkbook() {
   const wb = new ExcelJS.Workbook();
   wb.creator = "RFS HCM";
   wb.created = new Date();

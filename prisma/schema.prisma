@@ -792,3 +792,45 @@ model EmployeeDocument {
 
   @@index([employeeId])
 }
+
+// ───────────── Sales tracking (multi-currency) ─────────────
+
+enum SalesDepartment {
+  SUHEB
+  FREELANCE
+}
+
+enum SaleCurrency {
+  USD
+  GBP
+  EUR
+}
+
+/// One daily sale, entered in its billing currency. Tax, VAT and fees are in the same currency.
+/// fxRate converts that currency to USD (1 for USD) and is a snapshot taken when the entry was saved.
+model SaleEntry {
+  id          String          @id @default(cuid())
+  saleDate    DateTime        @db.Date
+  department  SalesDepartment
+  client      String          @db.VarChar(200)
+  /// Freelance platform (Upwork, Fiverr…) or other source; optional
+  platform    String?         @db.VarChar(80)
+  currency    SaleCurrency
+  grossAmount Decimal         @db.Decimal(14, 2)
+  taxAmount   Decimal         @default(0) @db.Decimal(14, 2)
+  vatAmount   Decimal         @default(0) @db.Decimal(14, 2)
+  feeAmount   Decimal         @default(0) @db.Decimal(14, 2)
+  fxRate      Decimal         @db.Decimal(16, 8)
+  /// LIVE (fetched from the exchange-rate service), MANUAL (entered by the user) or BASE (USD)
+  fxSource    String          @db.VarChar(10)
+  fxFetchedAt DateTime?
+  netUsd      Decimal         @db.Decimal(14, 2)
+  notes       String?         @db.VarChar(500)
+  createdById String
+  updatedById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([saleDate])
+  @@index([department, saleDate])
+}

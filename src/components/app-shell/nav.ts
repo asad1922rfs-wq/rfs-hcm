@@ -3,7 +3,7 @@ import { hasScope, type Permission, type Scope } from "@/server/auth/permissions
 
 export type NavIcon =
   | "dashboard" | "employees" | "profile" | "attendance" | "leave" | "payroll" | "payslips" | "reports"
-  | "devices" | "company" | "organisation" | "shifts" | "users" | "roles" | "audit" | "holidays" | "loans";
+  | "devices" | "company" | "organisation" | "shifts" | "users" | "roles" | "audit" | "holidays" | "loans" | "sales";
 
 /** `badge`: pending items waiting for the actor (shown as a pill). */
 export type NavItem = { href: string; label: string; icon: NavIcon; soon?: boolean; badge?: number };
@@ -40,6 +40,7 @@ const SECTIONS: { title: string; items: Rule[] }[] = [
       { href: "/payroll", label: "Payroll", icon: "payroll", permission: "payroll.read", scope: "all" },
       { href: "/payslips", label: "Payslips", icon: "payslips", permission: "payslip.read", requiresEmployee: true },
       { href: "/loans", label: "Loans", icon: "loans", permission: "loan.read", selfOnlyWhen: "hasOwnLoans" },
+      { href: "/sales", label: "Sales", icon: "sales", permission: "sales.read", scope: "all" },
       { href: "/reports", label: "Reports", icon: "reports", permission: "report.read", scope: "team" },
     ],
   },
