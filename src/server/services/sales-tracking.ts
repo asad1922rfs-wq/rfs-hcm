@@ -3,34 +3,52 @@ import type ExcelJS from "exceljs";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/server/db";
 import { recordAudit } from "@/server/audit";
-import { AppError, NotFoundError } from "@/server/errors";
-import { assertPermission, type Actor } from "@/server/auth/session";
+import { AppError, ForbiddenError, NotFoundError } from "@/server/errors";
+import { assertPermission, can, type Actor } from "@/server/auth/session";
 import { usdRate } from "@/server/services/fx";
-import { addSheet, companyName, HEADER_ROW, newWorkbook, toFile, type Column, type ReportFile } from "@/server/services/reports";
+import { addSheet, companyName, newWorkbook, toFile, type Column, type ReportFile } from "@/server/services/reports";
 import {
-  CURRENCY_SYMBOL, MAX_SALE_AMOUNT, round2, SALES_DEPARTMENT_LABEL, SALES_DEPARTMENTS, saleAmountError, saleUsd,
-  type SaleCurrency, type SalesDepartment,
+  CURRENCY_SYMBOL, MAX_SALE_AMOUNT, optionList, round2, SALE_OPTION_PRESETS, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENT_LABEL,
+  SALES_DEPARTMENTS, saleAmountError, saleUsd, type SaleCurrency, type SalesDepartment, type SaleStatus,
 } from "@/core/sales/tracking";
 import { formatDate } from "@/lib/format";
 import { todayInPKT, toDateOnlyString } from "@/lib/dates";
 
-// Daily multi-currency sales for the Suheb and Freelance (Platform) departments, standardised to USD.
+// Daily multi-currency sales for the Front Sales and Freelance (Platform) departments, standardised to USD.
+// Access: "all" sees and manages every sale and locks months; "self" (sales staff) sees and manages only the sales
+// they own (ownerEmployeeId), and only in months that are not locked.
 
 const d0 = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const num = (v: Prisma.Decimal | number | null | undefined) => (v == null ? 0 : Number(v));
+const iso = (d: Date | null) => (d ? toDateOnlyString(d) : null);
+const MAX_DAYS_AHEAD = 366;
 
 export type SaleInput = {
   saleDate: string;
   department: SalesDepartment;
+  status: SaleStatus;
+  /** Salesperson. Ignored for "self" users (always themselves). */
+  ownerEmployeeId?: string | null;
   client: string;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  project?: string | null;
+  website?: string | null;
+  milestoneId?: string | null;
   platform?: string | null;
+  paymentMode?: string | null;
+  account?: string | null;
   currency: SaleCurrency;
   grossAmount: number;
   taxAmount: number;
   vatAmount: number;
   feeAmount: number;
+  bankFeeAmount: number;
   /** Set only when the user overrides the live rate. */
   manualRate?: number | null;
+  deliveryDate?: string | null;
+  paymentDate?: string | null;
+  reference?: string | null;
   notes?: string | null;
 };
 
@@ -38,13 +56,24 @@ export type SaleRow = {
   id: string;
   saleDate: string;
   department: SalesDepartment;
+  status: SaleStatus;
+  ownerEmployeeId: string | null;
+  ownerName: string | null;
   client: string;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  project: string | null;
+  website: string | null;
+  milestoneId: string | null;
   platform: string | null;
+  paymentMode: string | null;
+  account: string | null;
   currency: SaleCurrency;
   gross: number;
   tax: number;
   vat: number;
   fee: number;
+  bankFee: number;
   rate: number;
   fxSource: string;
   fxFetchedAt: Date | null;
@@ -52,21 +81,69 @@ export type SaleRow = {
   taxUsd: number;
   vatUsd: number;
   feeUsd: number;
+  bankFeeUsd: number;
   netUsd: number;
+  deliveryDate: string | null;
+  paymentDate: string | null;
+  reference: string | null;
   notes: string | null;
   createdBy: string | null;
   createdAt: Date;
+  locked: boolean;
 };
 
-type Range = { from: string; to: string; department?: SalesDepartment };
+type Range = { from: string; to: string; department?: SalesDepartment; status?: SaleStatus; ownerEmployeeId?: string };
+
+/** Does the actor see every sale ("all"), or only their own ("self")? */
+export function salesScope(actor: Actor): "all" | "self" {
+  return can(actor, "sales.read", "all") ? "all" : "self";
+}
+
+function ownWhere(actor: Actor): Prisma.SaleEntryWhereInput {
+  if (salesScope(actor) === "all") return {};
+  return actor.employeeId ? { ownerEmployeeId: actor.employeeId } : { id: { in: [] } };
+}
+
+// ───────────── Month locks ─────────────
+
+const ym = (date: string) => ({ year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) });
+const monthText = (date: string) => new Date(`${date.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+
+export async function isSalesMonthLocked(date: string): Promise<boolean> {
+  return !!(await db.salesMonthLock.findUnique({ where: { year_month: ym(date) } }));
+}
+
+async function assertUnlocked(date: string) {
+  if (await isSalesMonthLocked(date)) throw new AppError(`Sales for ${monthText(date)} are locked. An admin must unlock the month before anything can change.`);
+}
+
+export async function lockedMonths(): Promise<Set<string>> {
+  const rows = await db.salesMonthLock.findMany({ select: { year: true, month: true } });
+  return new Set(rows.map((r) => `${r.year}-${String(r.month).padStart(2, "0")}`));
+}
+
+/** Lock or unlock a month (admins only). Locked: no one can add, edit or delete that month's sales. */
+export async function setSalesMonthLock(actor: Actor, month: string, locked: boolean) {
+  assertPermission(actor, "sales.manage", "all");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new AppError("Choose a month.");
+  const key = ym(`${month}-01`);
+  if (locked) await db.salesMonthLock.upsert({ where: { year_month: key }, create: { ...key, lockedById: actor.userId }, update: {} });
+  else await db.salesMonthLock.deleteMany({ where: key });
+  await recordAudit({ actor, action: locked ? "sales.month_lock" : "sales.month_unlock", entityType: "SalesMonthLock", entityId: month, after: { month, locked } });
+}
+
+// ───────────── Write ─────────────
 
 function validate(input: SaleInput) {
-  const date = input.saleDate;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) throw new AppError("Choose the sale date.");
-  if (date > toDateOnlyString(todayInPKT())) throw new AppError("The sale date cannot be in the future.");
+  const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+  if (!isDate(input.saleDate)) throw new AppError("Choose the sale date.");
+  const limit = new Date(todayInPKT().getTime() + MAX_DAYS_AHEAD * 86_400_000);
+  if (input.saleDate > toDateOnlyString(limit)) throw new AppError("The sale date is too far in the future.");
+  for (const d of [input.deliveryDate, input.paymentDate]) if (d && !isDate(d)) throw new AppError("Check the delivery / payment date.");
   if (!SALES_DEPARTMENTS.includes(input.department)) throw new AppError("Choose the department.");
-  if (!input.client.trim()) throw new AppError("Enter the client or project.");
-  const amounts = { gross: input.grossAmount, tax: input.taxAmount, vat: input.vatAmount, fee: input.feeAmount };
+  if (!SALE_STATUSES.includes(input.status)) throw new AppError("Choose the status.");
+  if (!input.client.trim()) throw new AppError("Enter the client name.");
+  const amounts = { gross: input.grossAmount, tax: input.taxAmount, vat: input.vatAmount, fee: input.feeAmount, bankFee: input.bankFeeAmount };
   if (Object.values(amounts).some((v) => !Number.isFinite(v) || v > MAX_SALE_AMOUNT)) throw new AppError("Check the amounts.");
   const err = saleAmountError(amounts);
   if (err) throw new AppError(err);
@@ -81,30 +158,66 @@ async function rateFor(input: SaleInput) {
   return { fxRate: live.rate, fxSource: "LIVE", fxFetchedAt: live.fetchedAt };
 }
 
-function dataFor(input: SaleInput, fx: { fxRate: number; fxSource: string; fxFetchedAt: Date | null }) {
-  const { netUsd } = saleUsd({ gross: input.grossAmount, tax: input.taxAmount, vat: input.vatAmount, fee: input.feeAmount, rate: fx.fxRate });
+const clean = (v: string | null | undefined, max: number) => (v?.trim() ? v.trim().slice(0, max) : null);
+
+function dataFor(input: SaleInput, owner: string | null, fx: { fxRate: number; fxSource: string; fxFetchedAt: Date | null }) {
+  const { netUsd } = saleUsd({ gross: input.grossAmount, tax: input.taxAmount, vat: input.vatAmount, fee: input.feeAmount, bankFee: input.bankFeeAmount, rate: fx.fxRate });
   return {
     saleDate: d0(input.saleDate),
     department: input.department,
-    client: input.client.trim(),
-    platform: input.platform?.trim() || null,
+    status: input.status,
+    ownerEmployeeId: owner,
+    client: input.client.trim().slice(0, 200),
+    contactPhone: clean(input.contactPhone, 40),
+    contactEmail: clean(input.contactEmail, 120),
+    project: clean(input.project, 200),
+    website: clean(input.website, 200),
+    milestoneId: clean(input.milestoneId, 40),
+    platform: clean(input.platform, 80),
+    paymentMode: clean(input.paymentMode, 40),
+    account: clean(input.account, 60),
     currency: input.currency,
     grossAmount: round2(input.grossAmount),
     taxAmount: round2(input.taxAmount),
     vatAmount: round2(input.vatAmount),
     feeAmount: round2(input.feeAmount),
+    bankFeeAmount: round2(input.bankFeeAmount),
     ...fx,
     netUsd,
-    notes: input.notes?.trim() || null,
+    deliveryDate: input.deliveryDate ? d0(input.deliveryDate) : null,
+    paymentDate: input.paymentDate ? d0(input.paymentDate) : null,
+    reference: clean(input.reference, 120),
+    notes: clean(input.notes, 500),
   };
 }
 
+/** Salesperson for a save: "self" users always own their sales; admins may pick anyone (or nobody). */
+async function ownerFor(actor: Actor, wanted: string | null | undefined): Promise<string | null> {
+  if (!can(actor, "sales.manage", "all")) {
+    if (!actor.employeeId) throw new ForbiddenError("Your login is not linked to an employee, so it cannot own sales.");
+    return actor.employeeId;
+  }
+  if (!wanted) return null;
+  const e = await db.employee.findUnique({ where: { id: wanted }, select: { id: true } });
+  if (!e) throw new AppError("Choose a valid salesperson.");
+  return e.id;
+}
+
 export async function createSale(actor: Actor, input: SaleInput) {
-  assertPermission(actor, "sales.manage", "all");
+  assertPermission(actor, "sales.manage", "self");
   validate(input);
-  const after = await db.saleEntry.create({ data: { ...dataFor(input, await rateFor(input)), createdById: actor.userId } });
+  await assertUnlocked(input.saleDate);
+  const owner = await ownerFor(actor, input.ownerEmployeeId);
+  const after = await db.saleEntry.create({ data: { ...dataFor(input, owner, await rateFor(input)), createdById: actor.userId } });
   await recordAudit({ actor, action: "sale.create", entityType: "SaleEntry", entityId: after.id, after });
   return after;
+}
+
+async function ownSale(actor: Actor, id: string) {
+  const before = await db.saleEntry.findFirst({ where: { id, ...ownWhere(actor) } });
+  if (!before) throw new NotFoundError("Sale not found.");
+  if (!can(actor, "sales.manage", "all") && before.ownerEmployeeId !== actor.employeeId) throw new ForbiddenError("You can only change your own sales.");
+  return before;
 }
 
 /**
@@ -112,171 +225,283 @@ export async function createSale(actor: Actor, input: SaleInput) {
  * asks for today's live rate — so editing a typo never silently changes the USD value of an old sale.
  */
 export async function updateSale(actor: Actor, id: string, input: SaleInput & { refreshRate?: boolean }) {
-  assertPermission(actor, "sales.manage", "all");
-  const before = await db.saleEntry.findUnique({ where: { id } });
-  if (!before) throw new NotFoundError("Sale not found.");
+  assertPermission(actor, "sales.manage", "self");
+  const before = await ownSale(actor, id);
   validate(input);
+  await assertUnlocked(toDateOnlyString(before.saleDate));
+  await assertUnlocked(input.saleDate);
+  const owner = can(actor, "sales.manage", "all") ? await ownerFor(actor, input.ownerEmployeeId) : before.ownerEmployeeId;
   const keep = before.currency === input.currency && input.manualRate == null && !input.refreshRate;
   const fx = keep ? { fxRate: num(before.fxRate), fxSource: before.fxSource, fxFetchedAt: before.fxFetchedAt } : await rateFor(input);
-  const after = await db.saleEntry.update({ where: { id }, data: { ...dataFor(input, fx), updatedById: actor.userId } });
+  const after = await db.saleEntry.update({ where: { id }, data: { ...dataFor(input, owner, fx), updatedById: actor.userId } });
   await recordAudit({ actor, action: "sale.update", entityType: "SaleEntry", entityId: id, before, after });
   return after;
 }
 
 export async function deleteSale(actor: Actor, id: string) {
-  assertPermission(actor, "sales.manage", "all");
-  const before = await db.saleEntry.findUnique({ where: { id } });
-  if (!before) throw new NotFoundError("Sale not found.");
+  assertPermission(actor, "sales.manage", "self");
+  const before = await ownSale(actor, id);
+  await assertUnlocked(toDateOnlyString(before.saleDate));
   await db.saleEntry.delete({ where: { id } });
   await recordAudit({ actor, action: "sale.delete", entityType: "SaleEntry", entityId: id, before });
 }
 
+// ───────────── Read ─────────────
+
 export async function listSales(actor: Actor, range: Range): Promise<SaleRow[]> {
-  assertPermission(actor, "sales.read", "all");
-  const rows = await db.saleEntry.findMany({
-    where: { saleDate: { gte: d0(range.from), lte: d0(range.to) }, ...(range.department ? { department: range.department } : {}) },
-    orderBy: [{ saleDate: "desc" }, { createdAt: "desc" }],
-  });
+  assertPermission(actor, "sales.read", "self");
+  const [rows, locks] = await Promise.all([
+    db.saleEntry.findMany({
+      where: {
+        AND: [
+          ownWhere(actor),
+          { saleDate: { gte: d0(range.from), lte: d0(range.to) } },
+          range.department ? { department: range.department } : {},
+          range.status ? { status: range.status } : {},
+          range.ownerEmployeeId ? { ownerEmployeeId: range.ownerEmployeeId } : {},
+        ],
+      },
+      include: { owner: { select: { fullName: true } } },
+      orderBy: [{ saleDate: "desc" }, { createdAt: "desc" }],
+    }),
+    lockedMonths(),
+  ]);
   const userIds = [...new Set(rows.map((r) => r.createdById))];
   const users = userIds.length ? await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, displayName: true } }) : [];
   const name = new Map(users.map((u) => [u.id, u.displayName]));
   return rows.map((r) => {
-    const amounts = { gross: num(r.grossAmount), tax: num(r.taxAmount), vat: num(r.vatAmount), fee: num(r.feeAmount), rate: num(r.fxRate) };
-    const usd = saleUsd(amounts);
+    const amounts = { gross: num(r.grossAmount), tax: num(r.taxAmount), vat: num(r.vatAmount), fee: num(r.feeAmount), bankFee: num(r.bankFeeAmount), rate: num(r.fxRate) };
+    const saleDate = toDateOnlyString(r.saleDate);
     return {
-      id: r.id, saleDate: toDateOnlyString(r.saleDate), department: r.department, client: r.client, platform: r.platform, currency: r.currency,
-      ...amounts, fxSource: r.fxSource, fxFetchedAt: r.fxFetchedAt, ...usd, netUsd: num(r.netUsd), notes: r.notes,
-      createdBy: name.get(r.createdById) ?? null, createdAt: r.createdAt,
+      id: r.id, saleDate, department: r.department, status: r.status, ownerEmployeeId: r.ownerEmployeeId, ownerName: r.owner?.fullName ?? null,
+      client: r.client, contactPhone: r.contactPhone, contactEmail: r.contactEmail, project: r.project, website: r.website, milestoneId: r.milestoneId,
+      platform: r.platform, paymentMode: r.paymentMode, account: r.account, currency: r.currency,
+      ...amounts, fxSource: r.fxSource, fxFetchedAt: r.fxFetchedAt, ...saleUsd(amounts), netUsd: num(r.netUsd),
+      deliveryDate: iso(r.deliveryDate), paymentDate: iso(r.paymentDate), reference: r.reference, notes: r.notes,
+      createdBy: name.get(r.createdById) ?? null, createdAt: r.createdAt, locked: locks.has(saleDate.slice(0, 7)),
     };
   });
 }
 
-export type SalesTotals = { count: number; grossUsd: number; taxUsd: number; vatUsd: number; feeUsd: number; netUsd: number };
-const emptyTotals = (): SalesTotals => ({ count: 0, grossUsd: 0, taxUsd: 0, vatUsd: 0, feeUsd: 0, netUsd: 0 });
+export type ClientInfo = { contactPhone: string | null; contactEmail: string | null; website: string | null; platform: string | null; account: string | null; department: SalesDepartment };
+
+/** Dropdown choices (presets + values already used) and a client directory for auto-fill, within the actor's scope. */
+export async function saleFormOptions(actor: Actor) {
+  const where = ownWhere(actor);
+  const [platforms, modes, accounts, clients] = await Promise.all([
+    db.saleEntry.findMany({ where, distinct: ["platform"], select: { platform: true }, take: 100 }),
+    db.saleEntry.findMany({ where, distinct: ["paymentMode"], select: { paymentMode: true }, take: 100 }),
+    db.saleEntry.findMany({ where, distinct: ["account"], select: { account: true }, take: 100 }),
+    db.saleEntry.findMany({
+      where,
+      orderBy: { saleDate: "desc" },
+      select: { client: true, contactPhone: true, contactEmail: true, website: true, platform: true, account: true, department: true },
+      take: 1000,
+    }),
+  ]);
+  const directory: Record<string, ClientInfo> = {};
+  for (const c of clients) {
+    const k = c.client.trim();
+    const prev = directory[k];
+    if (!prev) directory[k] = { contactPhone: c.contactPhone, contactEmail: c.contactEmail, website: c.website, platform: c.platform, account: c.account, department: c.department };
+    else for (const f of ["contactPhone", "contactEmail", "website", "platform", "account"] as const) prev[f] ??= c[f];
+  }
+  return {
+    platform: optionList(SALE_OPTION_PRESETS.platform, platforms.map((p) => p.platform)),
+    paymentMode: optionList(SALE_OPTION_PRESETS.paymentMode, modes.map((p) => p.paymentMode)),
+    account: optionList(SALE_OPTION_PRESETS.account, accounts.map((p) => p.account)),
+    clients: directory,
+  };
+}
+
+/** Employees an admin can pick as the salesperson. */
+export async function salespeople(actor: Actor) {
+  if (!can(actor, "sales.manage", "all")) return [];
+  return db.employee.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" }, select: { id: true, fullName: true, employeeCode: true } });
+}
+
+export type SalesTotals = { count: number; grossUsd: number; taxUsd: number; vatUsd: number; feeUsd: number; bankFeeUsd: number; netUsd: number };
+const emptyTotals = (): SalesTotals => ({ count: 0, grossUsd: 0, taxUsd: 0, vatUsd: 0, feeUsd: 0, bankFeeUsd: 0, netUsd: 0 });
+const USD_SUMS = ["grossUsd", "taxUsd", "vatUsd", "feeUsd", "bankFeeUsd", "netUsd"] as const;
 
 export function totalsOf(rows: SaleRow[]): SalesTotals {
   const t = emptyTotals();
   for (const r of rows) {
     t.count++;
-    t.grossUsd += r.grossUsd;
-    t.taxUsd += r.taxUsd;
-    t.vatUsd += r.vatUsd;
-    t.feeUsd += r.feeUsd;
-    t.netUsd += r.netUsd;
+    for (const k of USD_SUMS) t[k] += r[k];
   }
-  for (const k of ["grossUsd", "taxUsd", "vatUsd", "feeUsd", "netUsd"] as const) t[k] = round2(t[k]);
+  for (const k of USD_SUMS) t[k] = round2(t[k]);
   return t;
 }
 
-/** Per department and combined totals, plus original-currency gross per currency. */
-export function summarise(rows: SaleRow[]) {
-  const byDept = Object.fromEntries(SALES_DEPARTMENTS.map((d) => [d, totalsOf(rows.filter((r) => r.department === d))])) as Record<SalesDepartment, SalesTotals>;
+/** Received revenue per department and combined, pipeline (pending + ongoing), per salesperson, per currency and per day. */
+export function summarise(rows: SaleRow[], range?: { from: string; to: string }) {
+  const received = rows.filter((r) => r.status === "RECEIVED");
+  const pipeline = rows.filter((r) => r.status !== "RECEIVED");
+  const per = <K extends string>(keys: readonly K[], list: SaleRow[], key: (r: SaleRow) => K) =>
+    Object.fromEntries(keys.map((k) => [k, totalsOf(list.filter((r) => key(r) === k))])) as Record<K, SalesTotals>;
   const byCurrency = (["USD", "GBP", "EUR"] as const).map((c) => {
     const list = rows.filter((r) => r.currency === c);
     return { currency: c, count: list.length, gross: round2(list.reduce((s, r) => s + r.gross, 0)), netUsd: round2(list.reduce((s, r) => s + r.netUsd, 0)) };
   });
-  return { byDept, combined: totalsOf(rows), byCurrency };
+  const owners = new Map<string, SaleRow[]>();
+  for (const r of rows) owners.set(r.ownerName ?? "Unassigned", [...(owners.get(r.ownerName ?? "Unassigned") ?? []), r]);
+  const byOwner = [...owners.entries()]
+    .map(([name, list]) => ({ name, received: totalsOf(list.filter((r) => r.status === "RECEIVED")), pipeline: totalsOf(list.filter((r) => r.status !== "RECEIVED")) }))
+    .sort((a, b) => b.received.netUsd + b.pipeline.netUsd - (a.received.netUsd + a.pipeline.netUsd));
+  // One point per day in the range (or per sale date when no range is given): received net per department + pipeline.
+  const days: string[] = [];
+  if (range) for (let d = d0(range.from); d <= d0(range.to) && days.length < 400; d = new Date(d.getTime() + 86_400_000)) days.push(toDateOnlyString(d));
+  else days.push(...[...new Set(rows.map((r) => r.saleDate))].sort());
+  const daily = days.map((day) => {
+    const list = rows.filter((r) => r.saleDate === day);
+    const sum = (f: (r: SaleRow) => boolean) => round2(list.filter(f).reduce((s, r) => s + r.netUsd, 0));
+    return { day, front: sum((r) => r.status === "RECEIVED" && r.department === "FRONT"), freelance: sum((r) => r.status === "RECEIVED" && r.department === "FREELANCE"), pipeline: sum((r) => r.status !== "RECEIVED") };
+  });
+  return {
+    byDept: per(SALES_DEPARTMENTS, received, (r) => r.department),
+    pipelineByDept: per(SALES_DEPARTMENTS, pipeline, (r) => r.department),
+    byStatus: per(SALE_STATUSES, rows, (r) => r.status),
+    combined: totalsOf(received),
+    pipeline: totalsOf(pipeline),
+    all: totalsOf(rows),
+    byCurrency,
+    byOwner,
+    daily,
+  };
 }
 
 // ───────────── Excel ─────────────
 
 const USD_FMT = '"$"#,##0.00';
 const moneyFmt = (c: SaleCurrency) => `"${CURRENCY_SYMBOL[c]}"#,##0.00`;
+const fmtIso = (d: string | null) => (d ? formatDate(d0(d)) : "");
 
 const SALE_COLUMNS: Column[] = [
-  { header: "Date", key: "date", width: 13 },
-  { header: "Client / Project", key: "client", width: 30 },
-  { header: "Platform / Source", key: "platform", width: 16 },
+  { header: "Date", key: "date", width: 12 },
+  { header: "Status", key: "status", width: 15 },
+  { header: "Salesperson", key: "owner", width: 18 },
+  { header: "Client", key: "client", width: 22 },
+  { header: "Phone", key: "phone", width: 16 },
+  { header: "Email", key: "email", width: 24 },
+  { header: "Project / Package", key: "project", width: 28 },
+  { header: "Website", key: "website", width: 22 },
+  { header: "Milestone", key: "milestone", width: 10 },
+  { header: "Platform", key: "platform", width: 12 },
+  { header: "Payment Mode", key: "mode", width: 12 },
+  { header: "Account / Channel", key: "account", width: 14 },
   { header: "Currency", key: "currency", width: 9 },
-  { header: "Gross (Original)", key: "gross", width: 15 },
-  { header: "Tax (Original)", key: "tax", width: 13 },
-  { header: "VAT (Original)", key: "vat", width: 13 },
-  { header: "Fees (Original)", key: "fee", width: 13 },
-  { header: "Rate to USD", key: "rate", width: 12 },
-  { header: "Rate Source", key: "source", width: 11 },
-  { header: "Gross (USD)", key: "grossUsd", width: 14, numFmt: USD_FMT },
-  { header: "Tax (USD)", key: "taxUsd", width: 12, numFmt: USD_FMT },
-  { header: "VAT (USD)", key: "vatUsd", width: 12, numFmt: USD_FMT },
-  { header: "Fees (USD)", key: "feeUsd", width: 12, numFmt: USD_FMT },
-  { header: "Net (USD)", key: "netUsd", width: 14, numFmt: USD_FMT },
+  { header: "Gross (Original)", key: "gross", width: 14 },
+  { header: "Tax (Original)", key: "tax", width: 12 },
+  { header: "VAT (Original)", key: "vat", width: 12 },
+  { header: "Platform Fee (Original)", key: "fee", width: 13 },
+  { header: "Bank / FX Fee (Original)", key: "bankFee", width: 13 },
+  { header: "Rate to USD", key: "rate", width: 11 },
+  { header: "Rate Source", key: "source", width: 10 },
+  { header: "Gross (USD)", key: "grossUsd", width: 13, numFmt: USD_FMT },
+  { header: "Tax (USD)", key: "taxUsd", width: 11, numFmt: USD_FMT },
+  { header: "VAT (USD)", key: "vatUsd", width: 11, numFmt: USD_FMT },
+  { header: "Platform Fee (USD)", key: "feeUsd", width: 12, numFmt: USD_FMT },
+  { header: "Bank / FX Fee (USD)", key: "bankFeeUsd", width: 12, numFmt: USD_FMT },
+  { header: "Net (USD)", key: "netUsd", width: 13, numFmt: USD_FMT },
+  { header: "Delivery Date", key: "delivery", width: 12 },
+  { header: "Payment Date", key: "paid", width: 12 },
+  { header: "Reference", key: "ref", width: 16 },
   { header: "Notes", key: "notes", width: 30 },
-  { header: "Entered By", key: "by", width: 18 },
+  { header: "Entered By", key: "by", width: 16 },
 ];
-const USD_KEYS = ["grossUsd", "taxUsd", "vatUsd", "feeUsd", "netUsd"] as const;
+const USD_KEYS = ["grossUsd", "taxUsd", "vatUsd", "feeUsd", "bankFeeUsd", "netUsd"] as const;
+
+function subtotal(ws: ExcelJS.Worksheet, label: string, rows: SaleRow[], fill: string) {
+  const t = totalsOf(rows);
+  const values: Record<string, unknown> = { client: label };
+  for (const k of USD_KEYS) values[k] = t[k];
+  const row = ws.addRow(values);
+  row.font = { bold: true };
+  row.eachCell((c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } }));
+  for (const k of USD_KEYS) row.getCell(k).numFmt = USD_FMT;
+}
 
 function departmentSheet(wb: ExcelJS.Workbook, name: string, title: string, period: string, company: string, rows: SaleRow[]) {
   const ws = addSheet(wb, name, { company, title, period }, SALE_COLUMNS);
   const ordered = [...rows].sort((a, b) => a.saleDate.localeCompare(b.saleDate) || a.createdAt.getTime() - b.createdAt.getTime());
   for (const r of ordered) {
     const row = ws.addRow({
-      date: formatDate(d0(r.saleDate)), client: r.client, platform: r.platform ?? "", currency: r.currency,
-      gross: r.gross, tax: r.tax, vat: r.vat, fee: r.fee, rate: r.rate,
+      date: fmtIso(r.saleDate), status: SALE_STATUS_LABEL[r.status], owner: r.ownerName ?? "", client: r.client, phone: r.contactPhone ?? "", email: r.contactEmail ?? "",
+      project: r.project ?? "", website: r.website ?? "", milestone: r.milestoneId ?? "", platform: r.platform ?? "", mode: r.paymentMode ?? "", account: r.account ?? "",
+      currency: r.currency, gross: r.gross, tax: r.tax, vat: r.vat, fee: r.fee, bankFee: r.bankFee, rate: r.rate,
       source: r.fxSource === "MANUAL" ? "Manual" : r.fxSource === "BASE" ? "USD" : "Live",
-      grossUsd: r.grossUsd, taxUsd: r.taxUsd, vatUsd: r.vatUsd, feeUsd: r.feeUsd, netUsd: r.netUsd, notes: r.notes ?? "", by: r.createdBy ?? "",
+      grossUsd: r.grossUsd, taxUsd: r.taxUsd, vatUsd: r.vatUsd, feeUsd: r.feeUsd, bankFeeUsd: r.bankFeeUsd, netUsd: r.netUsd,
+      delivery: fmtIso(r.deliveryDate), paid: fmtIso(r.paymentDate), ref: r.reference ?? "", notes: r.notes ?? "", by: r.createdBy ?? "",
     });
-    for (const k of ["gross", "tax", "vat", "fee"]) row.getCell(k).numFmt = moneyFmt(r.currency);
+    for (const k of ["gross", "tax", "vat", "fee", "bankFee"]) row.getCell(k).numFmt = moneyFmt(r.currency);
     row.getCell("rate").numFmt = "0.0000";
     for (const k of USD_KEYS) row.getCell(k).numFmt = USD_FMT;
   }
-  // Subtotal in USD only (original amounts mix currencies and cannot be added up).
-  const first = HEADER_ROW + 1;
-  const last = HEADER_ROW + ordered.length;
-  const t = totalsOf(ordered);
-  const values: Record<string, unknown> = { client: `${title.replace(" Sales", "")} USD Subtotal (${ordered.length} ${ordered.length === 1 ? "entry" : "entries"})` };
-  for (const k of USD_KEYS) {
-    const letter = ws.getColumn(k).letter;
-    values[k] = ordered.length ? { formula: `SUM(${letter}${first}:${letter}${last})`, result: t[k] } : 0;
-  }
-  const row = ws.addRow(values);
-  row.font = { bold: true };
-  row.eachCell((c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE0E7FF" } }));
-  for (const k of USD_KEYS) row.getCell(k).numFmt = USD_FMT;
+  // Subtotals in USD only (original amounts mix currencies and cannot be added up).
+  const n = (list: SaleRow[]) => `${list.length} ${list.length === 1 ? "entry" : "entries"}`;
+  const rec = ordered.filter((r) => r.status === "RECEIVED");
+  const pipe = ordered.filter((r) => r.status !== "RECEIVED");
+  subtotal(ws, `${title.replace(" Sales", "")} USD Subtotal — received (${n(rec)})`, rec, "FFD1FAE5");
+  if (pipe.length) subtotal(ws, `Pipeline — to be confirmed / ongoing (${n(pipe)})`, pipe, "FFFEF3C7");
 }
 
-/** Month-end (or any range) workbook: Suheb Sales, Freelance (Platform), Grand Summary. */
+/** Month-end (or any range) workbook: Front Sales, Freelance (Platform), Grand Summary — within the actor's scope. */
 export async function salesWorkbook(actor: Actor, from: string, to: string): Promise<ReportFile> {
-  assertPermission(actor, "sales.read", "all");
+  assertPermission(actor, "sales.read", "self");
   if (from > to) throw new AppError("The start date is after the end date.");
   const [rows, company] = await Promise.all([listSales(actor, { from, to }), companyName()]);
-  const period = `${formatDate(d0(from))} – ${formatDate(d0(to))} · all totals in USD`;
+  const mine = salesScope(actor) === "self";
+  const period = `${formatDate(d0(from))} – ${formatDate(d0(to))}${mine ? ` · ${actor.displayName}'s sales` : ""} · all totals in USD`;
   const wb = newWorkbook();
-  departmentSheet(wb, "Suheb Sales", "Suheb Sales", period, company, rows.filter((r) => r.department === "SUHEB"));
+  departmentSheet(wb, "Front Sales", "Front Sales", period, company, rows.filter((r) => r.department === "FRONT"));
   departmentSheet(wb, "Freelance (Platform)", "Freelance (Platform) Sales", period, company, rows.filter((r) => r.department === "FREELANCE"));
 
   const s = summarise(rows);
   const cols: Column[] = [
-    { header: "Department", key: "dept", width: 28 },
+    { header: "Department", key: "dept", width: 34 },
     { header: "Entries", key: "count", width: 9 },
     { header: "Gross (USD)", key: "grossUsd", width: 15, numFmt: USD_FMT },
     { header: "Tax (USD)", key: "taxUsd", width: 13, numFmt: USD_FMT },
     { header: "VAT (USD)", key: "vatUsd", width: 13, numFmt: USD_FMT },
     { header: "Tax + VAT (USD)", key: "taxVat", width: 15, numFmt: USD_FMT },
-    { header: "Fees (USD)", key: "feeUsd", width: 13, numFmt: USD_FMT },
+    { header: "Platform + Bank Fees (USD)", key: "fees", width: 16, numFmt: USD_FMT },
     { header: "Net Revenue (USD)", key: "netUsd", width: 17, numFmt: USD_FMT },
     { header: "Share of Net", key: "share", width: 12, numFmt: "0.0%" },
   ];
-  const ws = addSheet(wb, "Grand Summary", { company, title: "Sales Grand Summary", period }, cols);
-  const line = (dept: string, t: SalesTotals) => {
-    const row = ws.addRow({ dept, ...t, taxVat: round2(t.taxUsd + t.vatUsd), share: s.combined.netUsd ? t.netUsd / s.combined.netUsd : 0 });
+  const ws = addSheet(wb, "Grand Summary", { company, title: "Sales Grand Summary — received revenue", period }, cols);
+  const line = (dept: string, t: SalesTotals, share = true) => {
+    const row = ws.addRow({ dept, ...t, taxVat: round2(t.taxUsd + t.vatUsd), fees: round2(t.feeUsd + t.bankFeeUsd), share: share && s.combined.netUsd ? t.netUsd / s.combined.netUsd : null });
     for (const c of cols) if (c.numFmt) row.getCell(c.key).numFmt = c.numFmt;
     return row;
   };
-  line("Suheb", s.byDept.SUHEB);
-  line("Freelance (Platform)", s.byDept.FREELANCE);
-  const total = line("COMBINED NET REVENUE", s.combined);
+  line(SALES_DEPARTMENT_LABEL.FRONT, s.byDept.FRONT);
+  line(SALES_DEPARTMENT_LABEL.FREELANCE, s.byDept.FREELANCE);
+  const total = line("COMBINED NET REVENUE (received)", s.combined);
   total.font = { bold: true };
   total.eachCell((c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD1FAE5" } }));
+  ws.addRow([]);
+  ws.addRow(["Pipeline (not yet received)"]).font = { bold: true };
+  line("Front Sales — to be confirmed / ongoing", s.pipelineByDept.FRONT, false);
+  line("Freelance — to be confirmed / ongoing", s.pipelineByDept.FREELANCE, false);
+  line("Total pipeline", s.pipeline, false).font = { bold: true };
 
   ws.addRow([]);
-  const head = ws.addRow(["By billing currency", "Entries", "Gross (Original)", "Net (USD)"]);
-  head.font = { bold: true };
+  ws.addRow(["By salesperson", "Entries", "Received net (USD)", "Pipeline net (USD)"]).font = { bold: true };
+  for (const o of s.byOwner) {
+    const row = ws.addRow([o.name, o.received.count + o.pipeline.count, o.received.netUsd, o.pipeline.netUsd]);
+    row.getCell(3).numFmt = USD_FMT;
+    row.getCell(4).numFmt = USD_FMT;
+  }
+  ws.addRow([]);
+  ws.addRow(["By billing currency", "Entries", "Gross (Original)", "Net (USD)"]).font = { bold: true };
   for (const c of s.byCurrency) {
     const row = ws.addRow([`${c.currency} (${CURRENCY_SYMBOL[c.currency]})`, c.count, c.gross, c.netUsd]);
     row.getCell(3).numFmt = moneyFmt(c.currency);
     row.getCell(4).numFmt = USD_FMT;
   }
   ws.addRow([]);
-  ws.addRow(["Net (USD) = (Gross − Tax − VAT − Fees) × rate to USD. Tax, VAT and fees are entered in the sale's currency; each sale keeps the rate saved with it."]).font = { italic: true, color: { argb: "FF6B7280" } };
+  ws.addRow(["Net (USD) = (Gross − Tax − VAT − Platform fee − Bank/FX fee) × rate to USD. Amounts are entered in the sale's currency; each sale keeps the rate saved with it. Only Received sales count as revenue."]).font = { italic: true, color: { argb: "FF6B7280" } };
 
   const label = from.slice(0, 7) === to.slice(0, 7) && from.endsWith("-01") ? from.slice(0, 7) : `${from}_to_${to}`;
   return toFile(wb, `rfs-sales-${label}.xlsx`);

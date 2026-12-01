@@ -1,19 +1,21 @@
 import Link from "next/link";
-import { Building2, Download, Globe2, Landmark, TrendingUp } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock3, Download, Globe2, Landmark, Lock, Store, TrendingUp } from "lucide-react";
 import { can, requirePagePermission } from "@/server/auth/session";
-import { db } from "@/server/db";
-import { listSales, summarise, type SaleRow, type SalesTotals } from "@/server/services/sales-tracking";
-import { CURRENCY_SYMBOL, formatMoney, SALES_DEPARTMENT_LABEL, SALES_DEPARTMENTS, type SalesDepartment } from "@/core/sales/tracking";
+import { listSales, lockedMonths, saleFormOptions, salesScope, salespeople, summarise, type SaleRow, type SalesTotals } from "@/server/services/sales-tracking";
+import {
+  CURRENCY_SYMBOL, formatMoney, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENT_LABEL, SALES_DEPARTMENTS, type SalesDepartment, type SaleStatus,
+} from "@/core/sales/tracking";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, PageHeader, StatCard } from "@/components/common";
 import { NativeSelect } from "@/components/form";
 import { formatDate, formatUSD } from "@/lib/format";
 import { todayInPKT, toDateOnlyString } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { DeleteSaleButton, SaleFormDialog } from "./sales-client";
+import { DeleteSaleButton, MonthLockButton, SaleFormDialog, type SaleFormOptions } from "./sales-client";
+import { DailyNetChart, DepartmentDonut, SalespersonChart } from "./sales-charts";
 
 export const metadata = { title: "Sales" };
 
@@ -28,9 +30,19 @@ const shiftMonth = (ym: string, by: number) => {
   return new Date(Date.UTC(y!, m! - 1 + by, 1)).toISOString().slice(0, 7);
 };
 const monthLabel = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+const pct = (a: number, b: number) => (b > 0 ? Math.round(((a - b) / b) * 100) : null);
 
 function DeptBadge({ d }: { d: SalesDepartment }) {
-  return <Badge variant="outline" className={cn("whitespace-nowrap", d === "SUHEB" ? "border-orange-400/50 text-orange-600 dark:text-orange-400" : "border-teal-400/50 text-teal-700 dark:text-teal-400")}>{SALES_DEPARTMENT_LABEL[d]}</Badge>;
+  return <Badge variant="outline" className={cn("whitespace-nowrap", d === "FRONT" ? "border-amber-400/60 text-amber-700 dark:text-amber-400" : "border-teal-400/60 text-teal-700 dark:text-teal-400")}>{SALES_DEPARTMENT_LABEL[d]}</Badge>;
+}
+
+const STATUS_TONE: Record<SaleStatus, string> = {
+  RECEIVED: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+  PENDING: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  ONGOING: "bg-sky-500/15 text-sky-700 dark:text-sky-400",
+};
+function StatusBadge({ s }: { s: SaleStatus }) {
+  return <span className={cn("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium", STATUS_TONE[s])}>{SALE_STATUS_LABEL[s]}</span>;
 }
 
 function SubtotalRow({ label, t, span }: { label: string; t: SalesTotals; span: number }) {
@@ -38,68 +50,93 @@ function SubtotalRow({ label, t, span }: { label: string; t: SalesTotals; span: 
     <TableRow>
       <TableCell colSpan={span} className="font-medium">{label} <span className="text-xs font-normal text-muted-foreground">({t.count} {t.count === 1 ? "entry" : "entries"})</span></TableCell>
       <TableCell className="hidden text-right tabular-nums md:table-cell">{formatUSD(t.grossUsd)}</TableCell>
-      <TableCell className="hidden text-right tabular-nums lg:table-cell">{formatUSD(t.taxUsd + t.vatUsd + t.feeUsd)}</TableCell>
       <TableCell className="text-right font-semibold tabular-nums">{formatUSD(t.netUsd)}</TableCell>
       <TableCell />
     </TableRow>
   );
 }
 
-export default async function SalesPage({ searchParams }: { searchParams: Promise<{ month?: string; from?: string; to?: string; dept?: string }> }) {
-  const actor = await requirePagePermission("sales.read", "all");
-  const canManage = can(actor, "sales.manage", "all");
+export default async function SalesPage({ searchParams }: { searchParams: Promise<{ month?: string; from?: string; to?: string; dept?: string; status?: string; owner?: string }> }) {
+  const actor = await requirePagePermission("sales.read", "self");
+  const scope = salesScope(actor);
+  const isAdmin = can(actor, "sales.manage", "all");
+  const canAdd = can(actor, "sales.manage", "self");
   const sp = await searchParams;
   const today = toDateOnlyString(todayInPKT());
   const thisMonth = today.slice(0, 7);
 
   // A month (default: this one), or a custom from–to range.
   const custom = !!(sp.from && sp.to && ISO.test(sp.from) && ISO.test(sp.to) && sp.from <= sp.to);
-  const month = !custom && sp.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month) ? sp.month : thisMonth;
+  const month = !custom && sp.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month) ? sp.month : custom ? sp.from!.slice(0, 7) : thisMonth;
   const from = custom ? sp.from! : `${month}-01`;
   const to = custom ? sp.to! : monthEnd(month);
   const dept = SALES_DEPARTMENTS.find((d) => d === sp.dept);
+  const status = SALE_STATUSES.find((s) => s === sp.status);
+  const owner = scope === "all" && sp.owner ? sp.owner : undefined;
 
-  const [all, platformRows] = await Promise.all([
-    listSales(actor, { from, to }),
-    canManage ? db.saleEntry.findMany({ where: { platform: { not: null } }, distinct: ["platform"], select: { platform: true }, take: 50 }) : [],
+  // Previous period of the same length, for the trend on the first card.
+  const days = Math.round((d0(to).getTime() - d0(from).getTime()) / 86_400_000) + 1;
+  const prevFrom = custom ? toDateOnlyString(new Date(d0(from).getTime() - days * 86_400_000)) : `${shiftMonth(month, -1)}-01`;
+  const prevEnd = custom ? toDateOnlyString(new Date(d0(from).getTime() - 86_400_000)) : monthEnd(shiftMonth(month, -1));
+
+  const [all, prev, opts, people, locks] = await Promise.all([
+    listSales(actor, { from, to, ownerEmployeeId: owner }),
+    listSales(actor, { from: prevFrom, to: prevEnd, ownerEmployeeId: owner }),
+    canAdd ? saleFormOptions(actor) : null,
+    salespeople(actor),
+    lockedMonths(),
   ]);
-  const rows = dept ? all.filter((r) => r.department === dept) : all;
-  const s = summarise(all);
-  const platforms = platformRows.map((p) => p.platform!).filter(Boolean).sort();
-  const deductions = (t: SalesTotals) => t.taxUsd + t.vatUsd + t.feeUsd;
+  const rows = all.filter((r) => (!dept || r.department === dept) && (!status || r.status === status));
+  const s = summarise(all, { from, to });
+  const p = summarise(prev);
+  const monthLocked = !custom && locks.has(month);
+  const options: SaleFormOptions | null = opts && { ...opts, salespeople: people, defaultOwnerId: actor.employeeId };
   const exportHref = `/api/v1/reports/sales?from=${from}&to=${to}`;
 
   const q = (extra: Record<string, string | undefined>) => {
-    const p = new URLSearchParams();
+    const params = new URLSearchParams();
     const base = custom ? { from, to } : { month };
-    for (const [k, v] of Object.entries({ ...base, dept, ...extra })) if (v) p.set(k, v);
-    return `/sales?${p.toString()}`;
+    for (const [k, v] of Object.entries({ ...base, dept, status, owner, ...extra })) if (v) params.set(k, v);
+    return `/sales?${params.toString()}`;
   };
-  const tab = (key: SalesDepartment | undefined, label: string, t: SalesTotals) => (
+  const monthHref = (m: string) => q({ month: m, from: undefined, to: undefined });
+  const tab = (key: SalesDepartment | undefined, label: string, count: number) => (
     <Link
       key={key ?? "all"}
       href={q({ dept: key ?? "" })}
       aria-current={dept === key ? "page" : undefined}
       className={cn("-mb-px rounded-t-md border border-b-0 px-4 py-2 text-xs font-semibold uppercase tracking-wide", dept === key ? "border-border bg-card text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}
     >
-      {label} <span className="ml-1 font-normal normal-case text-muted-foreground">{t.count}</span>
+      {label} <span className="ml-1 font-normal normal-case text-muted-foreground">{count}</span>
     </Link>
   );
-
+  const trend = (now: number, before: number) => {
+    const t = pct(now, before);
+    return t === null ? "No received sales in the previous period" : `${t >= 0 ? "▲" : "▼"} ${Math.abs(t)}% vs previous period (${formatUSD(before)})`;
+  };
   const editValues = (r: SaleRow) => ({
-    id: r.id, saleDate: r.saleDate, department: r.department, client: r.client, platform: r.platform, currency: r.currency,
-    gross: r.gross, tax: r.tax, vat: r.vat, fee: r.fee, rate: r.rate, fxSource: r.fxSource, notes: r.notes,
+    id: r.id, saleDate: r.saleDate, department: r.department, status: r.status, ownerEmployeeId: r.ownerEmployeeId, client: r.client,
+    contactPhone: r.contactPhone, contactEmail: r.contactEmail, project: r.project, website: r.website, milestoneId: r.milestoneId, platform: r.platform,
+    paymentMode: r.paymentMode, account: r.account, currency: r.currency, gross: r.gross, tax: r.tax, vat: r.vat, fee: r.fee, bankFee: r.bankFee,
+    rate: r.rate, fxSource: r.fxSource, deliveryDate: r.deliveryDate, paymentDate: r.paymentDate, reference: r.reference, notes: r.notes,
   });
+  const avgDeal = s.combined.count ? s.combined.netUsd / s.combined.count : 0;
+  const periodLabel = custom ? `${formatDate(d0(from))} – ${formatDate(d0(to))}` : monthLabel(month);
+  const countFor = (d?: SalesDepartment) => all.filter((r) => (!d || r.department === d) && (!status || r.status === status)).length;
 
   return (
     <>
       <PageHeader
-        title="Sales"
-        description="Daily sales for Suheb and Freelance (Platform), entered in GBP, EUR or USD. Each entry keeps the live USD rate from when it was saved; all totals are in USD."
+        title={scope === "self" ? "My sales" : "Sales"}
+        description={
+          scope === "self"
+            ? "Your sales only. Add each sale in its billing currency; the USD rate is saved with it. Locked months can no longer be changed."
+            : "Front Sales and Freelance (Platform), entered in GBP, EUR or USD. Each entry keeps the USD rate from when it was saved; all totals are in USD. Only Received sales count as revenue."
+        }
         actions={
           <>
-            <Button asChild variant="outline"><a href={exportHref}><Download className="size-4" /> Export report (.xlsx)</a></Button>
-            {canManage && <SaleFormDialog today={today} platforms={platforms} />}
+            <Button asChild variant="outline"><a href={exportHref}><Download className="size-4" /> Export (.xlsx)</a></Button>
+            {options && !monthLocked && <SaleFormDialog today={today} options={options} />}
           </>
         }
       />
@@ -107,118 +144,171 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       <Card className="mb-6 py-4">
         <CardContent className="flex flex-wrap items-end gap-3">
           <div className="flex items-center gap-1">
-            <Button asChild variant="outline" size="sm"><Link href={`/sales?month=${shiftMonth(custom ? from.slice(0, 7) : month, -1)}${dept ? `&dept=${dept}` : ""}`} aria-label="Previous month">‹</Link></Button>
-            <span className="min-w-36 text-center text-sm font-medium">{custom ? `${formatDate(d0(from))} – ${formatDate(d0(to))}` : monthLabel(month)}</span>
-            <Button asChild variant="outline" size="sm"><Link href={`/sales?month=${shiftMonth(custom ? from.slice(0, 7) : month, 1)}${dept ? `&dept=${dept}` : ""}`} aria-label="Next month">›</Link></Button>
+            <Button asChild variant="outline" size="icon" className="size-9"><Link href={monthHref(shiftMonth(month, -1))} aria-label="Previous month"><ChevronLeft className="size-4" /></Link></Button>
+            <span className="min-w-40 text-center text-sm font-semibold">{periodLabel}{monthLocked && <Lock className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="Locked" />}</span>
+            <Button asChild variant="outline" size="icon" className="size-9"><Link href={monthHref(shiftMonth(month, 1))} aria-label="Next month"><ChevronRight className="size-4" /></Link></Button>
           </div>
           <form className="flex flex-wrap items-end gap-2" role="search">
             <label className="grid gap-1 text-xs text-muted-foreground">From<input type="date" name="from" defaultValue={from} className="h-9 rounded-md border bg-transparent px-3 text-sm text-foreground" /></label>
             <label className="grid gap-1 text-xs text-muted-foreground">To<input type="date" name="to" defaultValue={to} className="h-9 rounded-md border bg-transparent px-3 text-sm text-foreground" /></label>
-            <NativeSelect name="dept" defaultValue={dept ?? ""} className="w-48" aria-label="Department">
-              <option value="">Both departments</option>
-              {SALES_DEPARTMENTS.map((d) => <option key={d} value={d}>{SALES_DEPARTMENT_LABEL[d]}</option>)}
+            <NativeSelect name="status" defaultValue={status ?? ""} className="w-40" aria-label="Status">
+              <option value="">All statuses</option>
+              {SALE_STATUSES.map((x) => <option key={x} value={x}>{SALE_STATUS_LABEL[x]}</option>)}
             </NativeSelect>
+            {scope === "all" && (
+              <NativeSelect name="owner" defaultValue={owner ?? ""} className="w-44" aria-label="Salesperson">
+                <option value="">All salespeople</option>
+                {people.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}
+              </NativeSelect>
+            )}
+            {dept && <input type="hidden" name="dept" value={dept} />}
             <Button type="submit" variant="secondary">Show</Button>
           </form>
-          {(custom || month !== thisMonth) && <Link href="/sales" className="text-sm text-muted-foreground underline">This month</Link>}
+          <div className="ml-auto flex items-center gap-2">
+            {(custom || month !== thisMonth || status || owner) && <Link href="/sales" className="text-sm text-muted-foreground underline">Reset</Link>}
+            {isAdmin && !custom && <MonthLockButton month={month} label={monthLabel(month)} locked={monthLocked} />}
+          </div>
         </CardContent>
       </Card>
 
-      <section className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Suheb · net" value={formatUSD(s.byDept.SUHEB.netUsd)} hint={`${s.byDept.SUHEB.count} entries · gross ${formatUSD(s.byDept.SUHEB.grossUsd)}`} icon={Building2} tone="warning" />
-        <StatCard label="Freelance (Platform) · net" value={formatUSD(s.byDept.FREELANCE.netUsd)} hint={`${s.byDept.FREELANCE.count} entries · gross ${formatUSD(s.byDept.FREELANCE.grossUsd)}`} icon={Globe2} tone="info" />
-        <StatCard label="Combined net revenue" value={formatUSD(s.combined.netUsd)} hint={`${s.combined.count} entries · gross ${formatUSD(s.combined.grossUsd)}`} icon={TrendingUp} tone="success" />
-        <StatCard
-          label="Tax + VAT + fees"
-          value={formatUSD(deductions(s.combined))}
-          hint={`Tax ${formatUSD(s.combined.taxUsd)} · VAT ${formatUSD(s.combined.vatUsd)} · fees ${formatUSD(s.combined.feeUsd)}`}
-          icon={Landmark}
-          tone="danger"
-        />
+      {monthLocked && (
+        <div className="mb-6 flex items-center gap-2 rounded-md border border-amber-400/40 bg-amber-500/10 px-4 py-2.5 text-sm">
+          <Lock className="size-4 shrink-0" /> {monthLabel(month)} is locked. Its sales can no longer be added, changed or deleted{isAdmin ? " — unlock the month to make changes." : "."}
+        </div>
+      )}
+
+      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Net revenue (received)" value={formatUSD(s.combined.netUsd)} hint={trend(s.combined.netUsd, p.combined.netUsd)} icon={TrendingUp} tone="success" />
+        <StatCard label="Front Sales · received" value={formatUSD(s.byDept.FRONT.netUsd)} hint={`${s.byDept.FRONT.count} sales · pipeline ${formatUSD(s.pipelineByDept.FRONT.netUsd)}`} icon={Store} tone="warning" />
+        <StatCard label="Freelance · received" value={formatUSD(s.byDept.FREELANCE.netUsd)} hint={`${s.byDept.FREELANCE.count} sales · pipeline ${formatUSD(s.pipelineByDept.FREELANCE.netUsd)}`} icon={Globe2} tone="info" />
+        <StatCard label="Pipeline (pending + ongoing)" value={formatUSD(s.pipeline.netUsd)} hint={`${s.byStatus.PENDING.count} to be confirmed · ${s.byStatus.ONGOING.count} ongoing`} icon={Clock3} tone="default" />
       </section>
 
-      <nav className="mb-0 flex flex-wrap gap-1 border-b">
-        {tab(undefined, "All", s.combined)}
-        {tab("SUHEB", "Suheb", s.byDept.SUHEB)}
-        {tab("FREELANCE", "Freelance (Platform)", s.byDept.FREELANCE)}
+      <section className="mb-6 grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="text-base">Daily net revenue (USD)</CardTitle>
+            <CardDescription>Received sales per day by department, with the pipeline alongside.</CardDescription>
+          </CardHeader>
+          <CardContent>{all.length ? <DailyNetChart data={s.daily} /> : <p className="flex h-72 items-center justify-center text-sm text-muted-foreground">No sales in this period</p>}</CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Department split</CardTitle>
+            <CardDescription>Share of received net revenue.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <DepartmentDonut front={s.byDept.FRONT.netUsd} freelance={s.byDept.FREELANCE.netUsd} />
+            <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-md border px-2 py-1.5"><dt className="text-muted-foreground">Average deal</dt><dd className="font-semibold tabular-nums">{formatUSD(avgDeal)}</dd></div>
+              <div className="rounded-md border px-2 py-1.5"><dt className="text-muted-foreground">Tax + VAT + fees</dt><dd className="font-semibold tabular-nums">{formatUSD(s.combined.grossUsd - s.combined.netUsd)}</dd></div>
+            </dl>
+          </CardContent>
+        </Card>
+      </section>
+
+      {all.length > 0 && (
+        <section className="mb-6 grid gap-6 lg:grid-cols-3">
+          {scope === "all" && (
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="text-base">By salesperson</CardTitle>
+                <CardDescription>Net USD received and in the pipeline for {periodLabel}.</CardDescription>
+              </CardHeader>
+              <CardContent><SalespersonChart data={s.byOwner.map((o) => ({ name: o.name, received: o.received.netUsd, pipeline: o.pipeline.netUsd }))} /></CardContent>
+            </Card>
+          )}
+          <Card className={scope === "all" ? undefined : "lg:col-span-3"}>
+            <CardHeader><CardTitle className="text-base">By billing currency</CardTitle></CardHeader>
+            <CardContent className={cn("grid gap-3", scope !== "all" && "sm:grid-cols-3")}>
+              {s.byCurrency.map((c) => (
+                <div key={c.currency} className="flex items-center justify-between rounded-md border px-3 py-2">
+                  <div>
+                    <div className="text-xs font-semibold uppercase text-muted-foreground">{c.currency} ({CURRENCY_SYMBOL[c.currency]}) · {c.count}</div>
+                    <div className="text-base font-semibold tabular-nums">{formatMoney(c.gross, c.currency)}</div>
+                  </div>
+                  <div className="text-right text-xs text-muted-foreground">net<div className="text-sm font-medium text-foreground tabular-nums">{formatUSD(c.netUsd)}</div></div>
+                </div>
+              ))}
+              <div className={cn("flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground", scope !== "all" && "sm:col-span-3")}>
+                <Landmark className="size-3.5" /> Tax {formatUSD(s.combined.taxUsd)} · VAT {formatUSD(s.combined.vatUsd)} · fees {formatUSD(s.combined.feeUsd + s.combined.bankFeeUsd)}
+              </div>
+            </CardContent>
+          </Card>
+        </section>
+      )}
+
+      <nav className="flex flex-wrap gap-1 border-b">
+        {tab(undefined, "All", countFor())}
+        {tab("FRONT", "Front Sales", countFor("FRONT"))}
+        {tab("FREELANCE", "Freelance (Platform)", countFor("FREELANCE"))}
       </nav>
 
       {rows.length === 0 ? (
-        <div className="mt-4"><EmptyState title="No sales in this period" description={canManage ? "Use “Add sale” to enter a day's sale in its billing currency." : undefined} /></div>
+        <div className="mt-4"><EmptyState title="No sales here" description={canAdd && !monthLocked ? "Use “Add sale” to enter a sale in its billing currency." : undefined} /></div>
       ) : (
         <Card className="rounded-t-none py-0">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
-                <TableHead>Client / Project</TableHead>
+                <TableHead>Client / project</TableHead>
                 <TableHead className="hidden sm:table-cell">Department</TableHead>
+                <TableHead className="hidden lg:table-cell">{scope === "all" ? "Salesperson" : "Channel"}</TableHead>
+                <TableHead>Status</TableHead>
                 <TableHead className="text-right">Gross</TableHead>
-                <TableHead className="hidden text-right lg:table-cell">Rate</TableHead>
                 <TableHead className="hidden text-right md:table-cell">Gross (USD)</TableHead>
-                <TableHead className="hidden text-right lg:table-cell">Tax / VAT / fees</TableHead>
                 <TableHead className="text-right">Net (USD)</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.id} className="align-top">
-                  <TableCell className="whitespace-nowrap">{formatDate(d0(r.saleDate))}</TableCell>
-                  <TableCell>
-                    <div className="font-medium">{r.client}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {[r.platform, r.notes].filter(Boolean).join(" · ")}
-                      <span className="sm:hidden">{r.platform || r.notes ? " · " : ""}{SALES_DEPARTMENT_LABEL[r.department]}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="hidden sm:table-cell"><DeptBadge d={r.department} /></TableCell>
-                  <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMoney(r.gross, r.currency)}</TableCell>
-                  <TableCell className="hidden whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground lg:table-cell" title={r.fxFetchedAt ? `Fetched ${r.fxFetchedAt.toISOString()}` : undefined}>
-                    {r.currency === "USD" ? "—" : <>{r.rate.toFixed(4)}<span className="block">{r.fxSource === "MANUAL" ? "manual" : "live"}</span></>}
-                  </TableCell>
-                  <TableCell className="hidden text-right tabular-nums md:table-cell">{formatUSD(r.grossUsd)}</TableCell>
-                  <TableCell className="hidden text-right text-xs tabular-nums text-muted-foreground lg:table-cell">
-                    {r.tax + r.vat + r.fee > 0 ? (
-                      <>
-                        {CURRENCY_SYMBOL[r.currency]}{r.tax.toFixed(2)} / {CURRENCY_SYMBOL[r.currency]}{r.vat.toFixed(2)} / {CURRENCY_SYMBOL[r.currency]}{r.fee.toFixed(2)}
-                        <span className="block">−{formatUSD(r.taxUsd + r.vatUsd + r.feeUsd)}</span>
-                      </>
-                    ) : "—"}
-                  </TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">{formatUSD(r.netUsd)}</TableCell>
-                  <TableCell className="whitespace-nowrap text-right">
-                    {canManage && (
-                      <>
-                        <SaleFormDialog sale={editValues(r)} today={today} platforms={platforms} trigger="edit" />
-                        <DeleteSaleButton id={r.id} label={`${r.client} · ${formatMoney(r.gross, r.currency)}`} />
-                      </>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {rows.map((r) => {
+                const deductions = r.tax + r.vat + r.fee + r.bankFee;
+                const mine = isAdmin || r.ownerEmployeeId === actor.employeeId;
+                return (
+                  <TableRow key={r.id} className="align-top">
+                    <TableCell className="whitespace-nowrap">{formatDate(d0(r.saleDate))}</TableCell>
+                    <TableCell>
+                      <div className="font-medium">{r.client}</div>
+                      <div className="text-xs text-muted-foreground">{[r.project, r.website, r.milestoneId, r.platform, r.paymentMode].filter(Boolean).join(" · ")}</div>
+                    </TableCell>
+                    <TableCell className="hidden sm:table-cell"><DeptBadge d={r.department} /></TableCell>
+                    <TableCell className="hidden text-sm lg:table-cell">
+                      {scope === "all" ? (r.ownerName ?? <span className="text-muted-foreground">—</span>) : (r.account ?? "—")}
+                      {scope === "all" && r.account && <span className="block text-xs text-muted-foreground">{r.account}</span>}
+                    </TableCell>
+                    <TableCell><StatusBadge s={r.status} /></TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">
+                      {formatMoney(r.gross, r.currency)}
+                      {deductions > 0 && <span className="block text-xs text-muted-foreground">−{formatMoney(deductions, r.currency)}</span>}
+                      {r.currency !== "USD" && <span className="block text-[11px] text-muted-foreground">@ {r.rate.toFixed(4)}{r.fxSource === "MANUAL" ? " manual" : ""}</span>}
+                    </TableCell>
+                    <TableCell className="hidden text-right tabular-nums md:table-cell">{formatUSD(r.grossUsd)}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">{formatUSD(r.netUsd)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right">
+                      {r.locked ? (
+                        <Lock className="ml-auto size-3.5 text-muted-foreground" aria-label="Locked month" />
+                      ) : (
+                        options && mine && (
+                          <>
+                            <SaleFormDialog sale={editValues(r)} today={today} options={options} trigger="edit" />
+                            <DeleteSaleButton id={r.id} label={`${r.client} · ${formatMoney(r.gross, r.currency)}`} />
+                          </>
+                        )
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
             <TableFooter>
-              {(!dept || dept === "SUHEB") && s.byDept.SUHEB.count > 0 && <SubtotalRow label="Suheb USD subtotal" t={s.byDept.SUHEB} span={5} />}
-              {(!dept || dept === "FREELANCE") && s.byDept.FREELANCE.count > 0 && <SubtotalRow label="Freelance USD subtotal" t={s.byDept.FREELANCE} span={5} />}
-              {!dept && <SubtotalRow label="Combined net revenue" t={s.combined} span={5} />}
+              {(!dept || dept === "FRONT") && s.byDept.FRONT.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Front Sales — received" t={s.byDept.FRONT} span={6} />}
+              {(!dept || dept === "FREELANCE") && s.byDept.FREELANCE.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Freelance — received" t={s.byDept.FREELANCE} span={6} />}
+              {!dept && (!status || status === "RECEIVED") && <SubtotalRow label="Combined net revenue (received)" t={s.combined} span={6} />}
+              {!dept && status !== "RECEIVED" && s.pipeline.count > 0 && <SubtotalRow label="Pipeline — to be confirmed / ongoing" t={s.pipeline} span={6} />}
             </TableFooter>
           </Table>
-        </Card>
-      )}
-
-      {all.length > 0 && (
-        <Card className="mt-6">
-          <CardHeader><CardTitle className="text-base">By billing currency</CardTitle></CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-3">
-            {s.byCurrency.map((c) => (
-              <div key={c.currency} className="rounded-md border px-3 py-2">
-                <div className="text-xs font-semibold uppercase text-muted-foreground">{c.currency} ({CURRENCY_SYMBOL[c.currency]}) · {c.count} entries</div>
-                <div className="mt-1 text-lg font-semibold tabular-nums">{formatMoney(c.gross, c.currency)}</div>
-                <div className="text-xs text-muted-foreground">Net {formatUSD(c.netUsd)}</div>
-              </div>
-            ))}
-          </CardContent>
         </Card>
       )}
     </>

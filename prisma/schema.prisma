@@ -181,6 +181,7 @@ model Employee {
   loans             Loan[]
   documents         EmployeeDocument[]
   salesMonths       SalesMonth[]
+  saleEntries       SaleEntry[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -796,7 +797,7 @@ model EmployeeDocument {
 // ───────────── Sales tracking (multi-currency) ─────────────
 
 enum SalesDepartment {
-  SUHEB
+  FRONT
   FREELANCE
 }
 
@@ -806,31 +807,68 @@ enum SaleCurrency {
   EUR
 }
 
+enum SaleStatus {
+  RECEIVED
+  PENDING
+  ONGOING
+}
+
 /// One daily sale, entered in its billing currency. Tax, VAT and fees are in the same currency.
 /// fxRate converts that currency to USD (1 for USD) and is a snapshot taken when the entry was saved.
+/// ownerEmployeeId is the salesperson: staff with only "self" sales access see and add only their own sales.
 model SaleEntry {
-  id          String          @id @default(cuid())
-  saleDate    DateTime        @db.Date
-  department  SalesDepartment
-  client      String          @db.VarChar(200)
-  /// Freelance platform (Upwork, Fiverr…) or other source; optional
-  platform    String?         @db.VarChar(80)
-  currency    SaleCurrency
-  grossAmount Decimal         @db.Decimal(14, 2)
-  taxAmount   Decimal         @default(0) @db.Decimal(14, 2)
-  vatAmount   Decimal         @default(0) @db.Decimal(14, 2)
-  feeAmount   Decimal         @default(0) @db.Decimal(14, 2)
-  fxRate      Decimal         @db.Decimal(16, 8)
+  id              String          @id @default(cuid())
+  saleDate        DateTime        @db.Date
+  department      SalesDepartment
+  status          SaleStatus      @default(RECEIVED)
+  ownerEmployeeId String?
+  owner           Employee?       @relation(fields: [ownerEmployeeId], references: [id], onDelete: SetNull)
+  client          String          @db.VarChar(200)
+  contactPhone    String?         @db.VarChar(40)
+  contactEmail    String?         @db.VarChar(120)
+  project         String?         @db.VarChar(200)
+  website         String?         @db.VarChar(200)
+  milestoneId     String?         @db.VarChar(40)
+  /// Freelance platform (Freelancer, Upwork, Fiverr…) or other source
+  platform        String?         @db.VarChar(80)
+  /// New sale, Upsell, Renewal…
+  paymentMode     String?         @db.VarChar(40)
+  /// Settlement account / channel: Lloyds, Freelancer, BOA…
+  account         String?         @db.VarChar(60)
+  currency        SaleCurrency
+  grossAmount     Decimal         @db.Decimal(14, 2)
+  taxAmount       Decimal         @default(0) @db.Decimal(14, 2)
+  vatAmount       Decimal         @default(0) @db.Decimal(14, 2)
+  /// Platform / freelancer fee
+  feeAmount       Decimal         @default(0) @db.Decimal(14, 2)
+  /// Bank charges / FX cut on deposit
+  bankFeeAmount   Decimal         @default(0) @db.Decimal(14, 2)
+  fxRate          Decimal         @db.Decimal(16, 8)
   /// LIVE (fetched from the exchange-rate service), MANUAL (entered by the user) or BASE (USD)
-  fxSource    String          @db.VarChar(10)
-  fxFetchedAt DateTime?
-  netUsd      Decimal         @db.Decimal(14, 2)
-  notes       String?         @db.VarChar(500)
-  createdById String
-  updatedById String?
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  fxSource        String          @db.VarChar(10)
+  fxFetchedAt     DateTime?
+  netUsd          Decimal         @db.Decimal(14, 2)
+  deliveryDate    DateTime?       @db.Date
+  paymentDate     DateTime?       @db.Date
+  reference       String?         @db.VarChar(120)
+  notes           String?         @db.VarChar(500)
+  createdById     String
+  updatedById     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   @@index([saleDate])
   @@index([department, saleDate])
+  @@index([ownerEmployeeId, saleDate])
+}
+
+/// A locked month: nobody can add, change or delete its sales until an admin unlocks it.
+model SalesMonthLock {
+  id         String   @id @default(cuid())
+  year       Int
+  month      Int
+  lockedById String
+  lockedAt   DateTime @default(now())
+
+  @@unique([year, month])
 }

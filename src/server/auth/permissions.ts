@@ -35,8 +35,8 @@ export const PERMISSIONS = {
   "loan.manage": { group: "Loans", label: "Add, approve, adjust installments, record repayments and cancel loans", scopes: ["all"] },
   "document.read": { group: "Documents", label: "View and download employee documents", scopes: SCOPES },
   "document.manage": { group: "Documents", label: "Upload and delete employee documents", scopes: ["all"] },
-  "sales.read": { group: "Sales", label: "View daily sales, USD totals and the sales Excel report", scopes: ["all"] },
-  "sales.manage": { group: "Sales", label: "Add, edit and delete daily sales entries", scopes: ["all"] },
+  "sales.read": { group: "Sales", label: "View daily sales and USD totals (self = only their own sales)", scopes: ["self", "all"] },
+  "sales.manage": { group: "Sales", label: "Add, edit and delete sales (self = only their own, in unlocked months; all = everyone's, lock months)", scopes: ["self", "all"] },
   "report.read": { group: "Reports", label: "View and export reports", scopes: ["team", "department", "all"] },
   "settings.company": { group: "Administration", label: "Company settings", scopes: ["all"] },
   "settings.organisation": { group: "Administration", label: "Departments, designations, shifts", scopes: ["all"] },
@@ -113,6 +113,15 @@ export const SYSTEM_ROLES = {
       "attendance.read:team", "attendance.approve:team", "attendance.request:self", "leave.read:team", "leave.request:self",
       "leave.approve:team", "payslip.read:self", "report.read:team", "loan.read:team",
       "document.read:self",
+    ],
+  },
+  SALES: {
+    name: "Sales",
+    description: "Sales staff: everything an employee has, plus adding and viewing their own sales",
+    permissions: [
+      "employee.read:self", "salary.read:self", "bank.read:self",
+      "attendance.read:self", "attendance.request:self", "leave.read:self", "leave.request:self", "payslip.read:self", "loan.read:self",
+      "document.read:self", "sales.read:self", "sales.manage:self",
     ],
   },
   EMPLOYEE: {

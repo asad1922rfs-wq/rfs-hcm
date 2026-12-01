@@ -4,7 +4,8 @@ import { formatMoney, saleAmountError, saleUsd } from "@/core/sales/tracking";
 describe("sales tracking USD net", () => {
   it("converts gross, tax, VAT and fees with the same rate", () => {
     const r = saleUsd({ gross: 500, tax: 20, vat: 100, fee: 10, rate: 1.27 });
-    expect(r).toEqual({ grossUsd: 635, taxUsd: 25.4, vatUsd: 127, feeUsd: 12.7, netUsd: 469.9 });
+    expect(r).toEqual({ grossUsd: 635, taxUsd: 25.4, vatUsd: 127, feeUsd: 12.7, bankFeeUsd: 0, netUsd: 469.9 });
+    expect(saleUsd({ gross: 500, tax: 0, vat: 0, fee: 0, bankFee: 13.7, rate: 1.097165 }).netUsd).toBe(533.55);
   });
   it("USD sales use rate 1", () => {
     expect(saleUsd({ gross: 1000, tax: 0, vat: 0, fee: 25.5, rate: 1 }).netUsd).toBe(974.5);
