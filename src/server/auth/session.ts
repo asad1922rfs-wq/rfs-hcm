@@ -8,6 +8,9 @@ import { ForbiddenError } from "@/server/errors";
 import { hasScope, resolveScope, type Permission, type Scope } from "./permissions";
 import { asStringArray } from "@/server/json-fields";
 
+/** Extra grants for an employee ticked as "Sales employee" on their profile. */
+const SALES_STAFF_GRANTS = ["sales.read:self", "sales.manage:self"];
+
 export const SESSION_COOKIE = "rfs_session";
 /** Absolute session lifetime. */
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -67,7 +70,7 @@ export const getActor = cache(async (): Promise<Actor | null> => {
 
   const session = await db.session.findUnique({
     where: { tokenHash: sha256(token) },
-    include: { user: { include: { role: true, employee: { select: { id: true, departmentId: true, status: true } } } } },
+    include: { user: { include: { role: true, employee: { select: { id: true, departmentId: true, status: true, isSales: true } } } } },
   });
   if (!session) return null;
 
@@ -91,7 +94,8 @@ export const getActor = cache(async (): Promise<Actor | null> => {
     email: user.email,
     roleKey: user.role.key,
     roleName: user.role.name,
-    grants: asStringArray(user.role.permissions),
+    // Employees ticked as Sales employee can always add and see their own sales, whatever their role.
+    grants: [...asStringArray(user.role.permissions), ...(user.employee?.isSales ? SALES_STAFF_GRANTS : [])],
     employeeId: user.employee?.id ?? null,
     departmentId: user.employee?.departmentId ?? null,
     mustChangePassword: user.mustChangePassword,

@@ -198,8 +198,8 @@ async function ownerFor(actor: Actor, wanted: string | null | undefined): Promis
     return actor.employeeId;
   }
   if (!wanted) return null;
-  const e = await db.employee.findUnique({ where: { id: wanted }, select: { id: true } });
-  if (!e) throw new AppError("Choose a valid salesperson.");
+  const e = await db.employee.findUnique({ where: { id: wanted }, select: { id: true, isSales: true } });
+  if (!e?.isSales) throw new AppError("Choose a salesperson (an employee ticked as Sales employee on their profile).");
   return e.id;
 }
 
@@ -317,7 +317,8 @@ export async function saleFormOptions(actor: Actor) {
 /** Employees an admin can pick as the salesperson. */
 export async function salespeople(actor: Actor) {
   if (!can(actor, "sales.manage", "all")) return [];
-  return db.employee.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" }, select: { id: true, fullName: true, employeeCode: true } });
+  // Only employees ticked as "Sales employee" on their profile.
+  return db.employee.findMany({ where: { status: "ACTIVE", isSales: true }, orderBy: { fullName: "asc" }, select: { id: true, fullName: true, employeeCode: true } });
 }
 
 export type SalesTotals = { count: number; grossUsd: number; taxUsd: number; vatUsd: number; feeUsd: number; bankFeeUsd: number; netUsd: number };

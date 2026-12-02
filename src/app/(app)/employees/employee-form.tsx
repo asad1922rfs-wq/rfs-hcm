@@ -136,7 +136,7 @@ export function EmployeeForm({ action, options, defaults, mode, excludeManagerId
           )}
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input type="checkbox" name="isSales" defaultChecked={defaults.isSales === "on"} className="size-4" />
-            Sales employee (monthly target &amp; commission)
+            Sales employee — can add and see their own sales (Sales page), monthly target &amp; commission
           </label>
         </CardContent>
       </Card>
