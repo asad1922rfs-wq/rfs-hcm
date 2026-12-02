@@ -3,7 +3,7 @@ import { hasScope, type Permission, type Scope } from "@/server/auth/permissions
 
 export type NavIcon =
   | "dashboard" | "employees" | "profile" | "attendance" | "leave" | "payroll" | "payslips" | "reports"
-  | "devices" | "company" | "organisation" | "shifts" | "users" | "roles" | "audit" | "holidays" | "loans" | "sales";
+  | "devices" | "company" | "organisation" | "shifts" | "users" | "roles" | "audit" | "holidays" | "loans" | "sales" | "invoices" | "clients";
 
 /** `badge`: pending items waiting for the actor (shown as a pill). */
 export type NavItem = { href: string; label: string; icon: NavIcon; soon?: boolean; badge?: number };
@@ -41,6 +41,8 @@ const SECTIONS: { title: string; items: Rule[] }[] = [
       { href: "/payslips", label: "Payslips", icon: "payslips", permission: "payslip.read", requiresEmployee: true },
       { href: "/loans", label: "Loans", icon: "loans", permission: "loan.read", selfOnlyWhen: "hasOwnLoans" },
       { href: "/sales", label: "Sales", icon: "sales", permission: "sales.read", scope: "self" },
+      { href: "/invoices", label: "Invoices", icon: "invoices", permission: "invoice.read", scope: "all" },
+      { href: "/clients", label: "Clients", icon: "clients", permission: "client.read", scope: "all" },
       { href: "/reports", label: "Reports", icon: "reports", permission: "report.read", scope: "team" },
     ],
   },
@@ -51,6 +53,7 @@ const SECTIONS: { title: string; items: Rule[] }[] = [
       { href: "/settings/organisation", label: "Departments & titles", icon: "organisation", permission: "settings.organisation", scope: "all" },
       { href: "/settings/shifts", label: "Shifts", icon: "shifts", permission: "settings.organisation", scope: "all" },
       { href: "/settings/holidays", label: "Holidays", icon: "holidays", permission: "settings.organisation", scope: "all" },
+      { href: "/settings/invoicing", label: "Invoicing", icon: "invoices", permission: "invoice.settings", scope: "all" },
       { href: "/settings/leave-types", label: "Leave types", icon: "leave", permission: "settings.organisation", scope: "all" },
       { href: "/settings/devices", label: "Biometric devices", icon: "devices", permission: "device.manage", scope: "all" },
       { href: "/settings/users", label: "Users", icon: "users", permission: "user.manage", scope: "all" },

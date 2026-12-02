@@ -6,7 +6,7 @@ import { AppError, ForbiddenError, NotFoundError } from "@/server/errors";
 import { can, type Actor } from "@/server/auth/session";
 import { monthName } from "@/server/services/payroll";
 import { renderPayslips, type PayslipData } from "@/server/pdf/payslip";
-import { readCompanyLogo } from "@/server/services/branding";
+import { pdfLogoDataUri } from "@/server/services/branding";
 import type { PayLine } from "@/core/payroll/calculate";
 import { payslipLineLabel } from "@/core/payroll/payslip-labels";
 import { canAccessEmployee } from "@/server/auth/scope";
@@ -78,8 +78,7 @@ function toPayslip(item: ItemWithRun, ctx: PrintContext): PayslipData {
 async function companyHeader(): Promise<PayslipData["company"]> {
   const c = await db.company.findFirst();
   // PDFs can embed PNG and JPEG only.
-  const logo = await readCompanyLogo();
-  const logoData = logo && (logo.mime === "image/png" || logo.mime === "image/jpeg") ? `data:${logo.mime};base64,${logo.data.toString("base64")}` : null;
+  const logoData = await pdfLogoDataUri();
   return { legalName: c?.legalName ?? "Company", address: c?.address ?? null, phone: c?.phone ?? null, email: c?.email ?? null, ntn: c?.ntn ?? null, logo: logoData };
 }
 

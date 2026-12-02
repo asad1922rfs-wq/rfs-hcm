@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Building2, CalendarCheck, CalendarDays, ClipboardList, Clock, Fingerprint, HandCoins, LayoutDashboard, Network, ReceiptText,
-  PartyPopper, ScrollText, ShieldCheck, TrendingUp, UserCircle, UserCog, Users, Wallet,
+  FileText, Contact, PartyPopper, ScrollText, ShieldCheck, TrendingUp, UserCircle, UserCog, Users, Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { NavIcon, NavSection } from "./nav";
@@ -28,6 +28,8 @@ const ICONS: Record<NavIcon, React.ComponentType<{ className?: string }>> = {
   holidays: PartyPopper,
   loans: HandCoins,
   sales: TrendingUp,
+  invoices: FileText,
+  clients: Contact,
 };
 
 export function SidebarNav({ sections, onNavigate }: { sections: NavSection[]; onNavigate?: () => void }) {

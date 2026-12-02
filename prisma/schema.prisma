@@ -182,6 +182,8 @@ model Employee {
   documents         EmployeeDocument[]
   salesMonths       SalesMonth[]
   saleEntries       SaleEntry[]
+  invoices          Invoice[]
+  clients           Client[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -860,6 +862,7 @@ model SaleEntry {
   @@index([saleDate])
   @@index([department, saleDate])
   @@index([ownerEmployeeId, saleDate])
+  invoicePayment  InvoicePayment?
 }
 
 /// A locked month: nobody can add, change or delete its sales until an admin unlocks it.
@@ -871,4 +874,143 @@ model SalesMonthLock {
   lockedAt   DateTime @default(now())
 
   @@unique([year, month])
+}
+
+// ───────────── Clients, invoices and payments ─────────────
+
+/// A billed client (company or person). Details are copied onto each invoice when it is issued.
+model Client {
+  id               String          @id @default(cuid())
+  name             String          @db.VarChar(200)
+  contactName      String?         @db.VarChar(120)
+  email            String?         @db.VarChar(160)
+  phone            String?         @db.VarChar(40)
+  /// Billing address, one line per line
+  address          String?         @db.VarChar(500)
+  country          String?         @db.VarChar(80)
+  taxNumber        String?         @db.VarChar(60)
+  currency         SaleCurrency    @default(GBP)
+  paymentTermsDays Int             @default(0)
+  department       SalesDepartment @default(FRONT)
+  ownerEmployeeId  String?
+  owner            Employee?       @relation(fields: [ownerEmployeeId], references: [id], onDelete: SetNull)
+  notes            String?         @db.VarChar(1000)
+  archivedAt       DateTime?
+  invoices         Invoice[]
+  createdById      String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([name])
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  CANCELLED
+}
+
+/// A draft can be edited freely. Issuing assigns the next number (never reused) and freezes the issuer, client,
+/// bank details and lines; after that only payments, "sent" and cancellation change it.
+model Invoice {
+  id              String           @id @default(cuid())
+  number          String?          @unique @db.VarChar(40)
+  clientId        String
+  client          Client           @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  currency        SaleCurrency
+  issueDate       DateTime         @db.Date
+  dueDate         DateTime         @db.Date
+  status          InvoiceStatus    @default(DRAFT)
+  department      SalesDepartment  @default(FRONT)
+  /// Salesperson credited on the Sales page when payments come in
+  salespersonId   String?
+  salesperson     Employee?        @relation(fields: [salespersonId], references: [id], onDelete: SetNull)
+  subtotal        Decimal          @default(0) @db.Decimal(14, 2)
+  taxTotal        Decimal          @default(0) @db.Decimal(14, 2)
+  total           Decimal          @default(0) @db.Decimal(14, 2)
+  amountPaid      Decimal          @default(0) @db.Decimal(14, 2)
+  /// "Comments" block on the PDF (above the bank details)
+  comments        String?          @db.Text
+  /// Frozen at issue: { issuer, billTo, bank, footer }
+  snapshot        Json?
+  lines           InvoiceLine[]
+  payments        InvoicePayment[]
+  issuedAt        DateTime?
+  issuedById      String?
+  sentAt          DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?          @db.VarChar(500)
+  createdById     String
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([status, dueDate])
+  @@index([clientId])
+}
+
+model InvoiceLine {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  position    Int
+  title       String   @db.VarChar(200)
+  description String?  @db.VarChar(500)
+  quantity    Decimal  @db.Decimal(10, 2)
+  unitPrice   Decimal  @db.Decimal(14, 2)
+  /// VAT / tax percent for this line, e.g. 20.00
+  taxRate     Decimal  @default(0) @db.Decimal(5, 2)
+  amount      Decimal  @db.Decimal(14, 2)
+  taxAmount   Decimal  @db.Decimal(14, 2)
+
+  @@index([invoiceId, position])
+}
+
+/// Money received against an invoice, in the invoice's currency. A reversal keeps the row (reversedAt).
+/// Each payment creates the matching "Received" sale on the Sales page (saleEntryId).
+model InvoicePayment {
+  id           String     @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice    @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  paidOn       DateTime   @db.Date
+  amount       Decimal    @db.Decimal(14, 2)
+  /// Bank / processor charges taken from this payment (same currency)
+  feeAmount    Decimal    @default(0) @db.Decimal(14, 2)
+  method       String     @db.VarChar(30)
+  reference    String?    @db.VarChar(120)
+  notes        String?    @db.VarChar(500)
+  saleEntryId  String?    @unique
+  saleEntry    SaleEntry? @relation(fields: [saleEntryId], references: [id], onDelete: SetNull)
+  recordedById String
+  reversedAt   DateTime?
+  reversedById String?
+  reverseNote  String?    @db.VarChar(500)
+  createdAt    DateTime   @default(now())
+
+  @@index([invoiceId])
+  @@index([method, reference])
+}
+
+/// Invoicing settings (one row, id "default"): issuer shown on invoices, numbering, defaults and the bank
+/// details per currency (encrypted).
+model InvoiceSetting {
+  id               String   @id
+  issuerName       String   @db.VarChar(200)
+  issuerAddress    String?  @db.VarChar(500)
+  vatNumber        String?  @db.VarChar(60)
+  companyNumber    String?  @db.VarChar(60)
+  email            String?  @db.VarChar(160)
+  phone            String?  @db.VarChar(40)
+  website          String?  @db.VarChar(200)
+  numberPrefix     String   @default("INV-") @db.VarChar(20)
+  nextNumber       Int      @default(1)
+  defaultTermsDays Int      @default(0)
+  defaultTaxRate   Decimal  @default(20) @db.Decimal(5, 2)
+  /// Footer line; {CURRENCY} is replaced with GBP / USD / EUR
+  footerNote       String?  @db.VarChar(500)
+  /// Encrypted JSON: { "GBP": "Lloyds Bank\nAccount Name: …", "USD": "…", "EUR": "…" }
+  bankDetailsEnc   String?  @db.Text
+  updatedById      String?
+  updatedAt        DateTime @updatedAt
 }
