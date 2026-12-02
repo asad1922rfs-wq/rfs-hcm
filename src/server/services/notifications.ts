@@ -5,13 +5,15 @@ import { pendingAttendanceRequestCount } from "@/server/services/attendance-requ
 import { pendingLeaveCount } from "@/server/services/leave";
 import { ownLoanCount, pendingLoanCount } from "@/server/services/loans";
 import { formatDate } from "@/lib/format";
+import { dueFollowUpCount } from "@/server/services/crm";
+import { projectAlerts } from "@/server/services/projects";
 import { todayInPKT } from "@/lib/dates";
 
 /** How far back the employee is told about their own decided requests. */
 const DECIDED_DAYS = 7;
 const MAX_DECIDED = 10;
 
-export type PendingGroup = { key: "attendance" | "leave" | "loans"; label: string; count: number; href: string };
+export type PendingGroup = { key: "attendance" | "leave" | "loans" | "followups" | "tasks" | "deadlines"; label: string; count: number; href: string };
 export type DecidedItem = { id: string; text: string; approved: boolean; holiday?: boolean; href: string; decidedAt: Date; unread: boolean };
 export type Notifications = {
   pending: PendingGroup[];
@@ -31,6 +33,7 @@ export async function notificationsFor(actor: Actor): Promise<Notifications> {
     ? { employeeId: actor.employeeId, status: { in: ["APPROVED", "REJECTED"] as ("APPROVED" | "REJECTED")[] }, decidedAt: { gte: since } }
     : null;
 
+  const [followUps, projectDue] = await Promise.all([dueFollowUpCount(actor).catch(() => 0), projectAlerts(actor).catch(() => ({ tasksDue: 0, deadlines: 0 }))]);
   const [attendance, leave, loans, myAttendance, myLeave, ownLoans, me, newHolidays] = await Promise.all([
     pendingAttendanceRequestCount(actor),
     pendingLeaveCount(actor),
@@ -58,6 +61,9 @@ export async function notificationsFor(actor: Actor): Promise<Notifications> {
       { key: "attendance", label: "Attendance requests waiting for approval", count: attendance, href: "/attendance/requests?view=approvals" },
       { key: "leave", label: "Leave requests waiting for approval", count: leave, href: "/leave?view=approvals" },
       { key: "loans", label: "Loan requests", count: loans, href: "/loans?view=pending" },
+      { key: "followups", label: "Follow-ups due today or overdue", count: followUps, href: "/crm/follow-ups?view=overdue" },
+      { key: "tasks", label: "Your project tasks due", count: projectDue.tasksDue, href: "/projects?view=tasks" },
+      { key: "deadlines", label: "Your projects due within 3 days", count: projectDue.deadlines, href: "/projects" },
     ] satisfies PendingGroup[]
   ).filter((g) => g.count > 0);
 
@@ -82,7 +88,7 @@ export async function notificationsFor(actor: Actor): Promise<Notifications> {
     pending,
     decided,
     total: pending.reduce((s, g) => s + g.count, 0) + decided.filter((d) => d.unread).length,
-    navBadges: { "/attendance/requests": attendance, "/leave": leave, "/loans": loans },
+    navBadges: { "/attendance/requests": attendance, "/leave": leave, "/loans": loans, "/crm/follow-ups": followUps },
     hasOwnLoans: ownLoans > 0,
   };
 }

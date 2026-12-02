@@ -176,6 +176,8 @@ export type LineInput = { title: string; description?: string | null; quantity: 
 export type DraftInput = {
   clientId: string; currency: SaleCurrency; issueDate: string; dueDate: string; department: SalesDepartment;
   salespersonId?: string | null; comments?: string | null; lines: LineInput[];
+  /** Links (kept when omitted on update). */
+  dealId?: string | null; projectId?: string | null;
 };
 
 function validateDraft(input: DraftInput) {
@@ -214,6 +216,8 @@ export async function saveDraft(actor: Actor, id: string | null, input: DraftInp
   const data = {
     clientId: input.clientId, currency: input.currency, issueDate: d0(input.issueDate), dueDate: d0(input.dueDate), department: input.department,
     salespersonId: input.salespersonId || null, comments: clean(input.comments, 4000), ...totals,
+    ...(input.dealId !== undefined ? { dealId: input.dealId || null } : {}),
+    ...(input.projectId !== undefined ? { projectId: input.projectId || null } : {}),
   };
   if (id) {
     const before = await db.invoice.findUnique({ where: { id }, include: { lines: true } });

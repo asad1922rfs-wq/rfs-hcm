@@ -37,6 +37,13 @@ export const PERMISSIONS = {
   "document.manage": { group: "Documents", label: "Upload and delete employee documents", scopes: ["all"] },
   "sales.read": { group: "Sales", label: "View daily sales and USD totals (self = only their own sales)", scopes: ["self", "all"] },
   "sales.manage": { group: "Sales", label: "Add, edit and delete sales (self = only their own, in unlocked months; all = everyone's, lock months)", scopes: ["self", "all"] },
+  "crm.lead.read": { group: "CRM", label: "View leads (self = leads they own or created)", scopes: ["self", "team", "all"] },
+  "crm.lead.manage": { group: "CRM", label: "Add, edit, assign, import and convert leads", scopes: ["self", "team", "all"] },
+  "crm.deal.read": { group: "CRM", label: "View deals and the pipeline", scopes: ["self", "team", "all"] },
+  "crm.deal.manage": { group: "CRM", label: "Add, edit and move deals; log activities", scopes: ["self", "team", "all"] },
+  "project.read": { group: "CRM", label: "View projects (self = projects they manage or work on)", scopes: ["self", "team", "all"] },
+  "project.manage": { group: "CRM", label: "Create and run projects: team, milestones, tasks", scopes: ["self", "team", "all"] },
+  "crm.report.read": { group: "CRM", label: "CRM dashboard and sales / revenue reports", scopes: ["team", "all"] },
   "client.read": { group: "Billing", label: "View clients", scopes: ["all"] },
   "client.manage": { group: "Billing", label: "Add and edit clients", scopes: ["all"] },
   "invoice.read": { group: "Billing", label: "View invoices and payments", scopes: ["all"] },
@@ -110,6 +117,7 @@ export const SYSTEM_ROLES = {
       "leave.read:self", "leave.request:self", "payroll.read:all", "payroll.approve:all", "payslip.read:all", "report.read:all",
       "loan.read:all", "loan.manage:all", "document.read:self", "sales.read:all", "sales.manage:all",
       "client.read:all", "client.manage:all", "invoice.read:all", "invoice.manage:all", "payment.record:all",
+      "crm.deal.read:all", "project.read:all", "crm.report.read:all",
     ],
   },
   MANAGER: {
@@ -120,6 +128,33 @@ export const SYSTEM_ROLES = {
       "attendance.read:team", "attendance.approve:team", "attendance.request:self", "leave.read:team", "leave.request:self",
       "leave.approve:team", "payslip.read:self", "report.read:team", "loan.read:team",
       "document.read:self",
+    ],
+  },
+  MARKETING: {
+    name: "Marketing",
+    description: "Adds and imports leads, assigns them to sales, sees the CRM dashboard",
+    permissions: [
+      "employee.read:self", "salary.read:self", "bank.read:self", "attendance.read:self", "attendance.request:self", "leave.read:self",
+      "leave.request:self", "payslip.read:self", "loan.read:self", "document.read:self", "project.read:self",
+      "crm.lead.read:all", "crm.lead.manage:all", "client.read:all", "crm.report.read:all",
+    ],
+  },
+  SALES_MANAGER: {
+    name: "Sales Manager",
+    description: "All leads and deals, assigns work, pipeline and sales reports",
+    permissions: [
+      "employee.read:team", "salary.read:self", "bank.read:self", "attendance.read:self", "attendance.request:self", "leave.read:self",
+      "leave.request:self", "payslip.read:self", "loan.read:self", "document.read:self", "project.read:all",
+      "crm.lead.read:all", "crm.lead.manage:all", "crm.deal.read:all", "crm.deal.manage:all", "client.read:all", "client.manage:all",
+      "crm.report.read:all", "sales.read:all", "sales.manage:all", "invoice.read:all",
+    ],
+  },
+  PROJECT_MANAGER: {
+    name: "Project Manager",
+    description: "Runs the projects they manage: team, milestones, tasks and progress",
+    permissions: [
+      "employee.read:self", "salary.read:self", "bank.read:self", "attendance.read:self", "attendance.request:self", "leave.read:self",
+      "leave.request:self", "payslip.read:self", "loan.read:self", "document.read:self", "project.read:all", "project.manage:self", "client.read:all",
     ],
   },
   SALES: {
@@ -137,7 +172,7 @@ export const SYSTEM_ROLES = {
     permissions: [
       "employee.read:self", "salary.read:self", "bank.read:self",
       "attendance.read:self", "attendance.request:self", "leave.read:self", "leave.request:self", "payslip.read:self", "loan.read:self",
-      "document.read:self",
+      "document.read:self", "project.read:self",
     ],
   },
 } as const satisfies Record<string, { name: string; description: string; permissions: readonly string[] }>;

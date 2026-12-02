@@ -33,6 +33,8 @@ export type DraftValues = {
   salespersonId: string | null;
   comments: string;
   lines: { title: string; description: string | null; quantity: number; unitPrice: number; taxRate: number }[];
+  dealId?: string | null;
+  projectId?: string | null;
 };
 
 const n = (s: string) => (s.trim() === "" ? 0 : Number(s));
