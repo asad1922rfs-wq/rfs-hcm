@@ -32,6 +32,9 @@ export type SaleFormValues = {
   account: string | null;
   currency: SaleCurrency;
   gross: number;
+  receivedCurrency: SaleCurrency;
+  received: number;
+  receivedSet: boolean;
   tax: number;
   vat: number;
   fee: number;
@@ -98,14 +101,17 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
     client: sale?.client ?? "", contactPhone: sale?.contactPhone ?? "", contactEmail: sale?.contactEmail ?? "", website: sale?.website ?? "",
     platform: sale?.platform ?? "", paymentMode: sale?.paymentMode ?? "", account: sale?.account ?? "",
   });
+  const [rcur, setRcur] = useState<SaleCurrency>(sale?.receivedCurrency ?? sale?.currency ?? "GBP");
+  const [rcurTouched, setRcurTouched] = useState(!!sale?.receivedSet);
   const [amounts, setAmounts] = useState({
-    gross: sale ? String(sale.gross) : "", tax: sale?.tax ? String(sale.tax) : "", vat: sale?.vat ? String(sale.vat) : "",
+    gross: sale ? String(sale.gross) : "", received: sale?.receivedSet ? String(sale.received) : "", tax: sale?.tax ? String(sale.tax) : "", vat: sale?.vat ? String(sale.vat) : "",
     fee: sale?.fee ? String(sale.fee) : "", bankFee: sale?.bankFee ? String(sale.bankFee) : "",
   });
   const [override, setOverride] = useState(sale?.fxSource === "MANUAL");
   const [manualRate, setManualRate] = useState(sale?.fxSource === "MANUAL" ? String(sale.rate) : "");
   const [refresh, setRefresh] = useState(false);
   const [live, setLive] = useState<{ currency: SaleCurrency; rate: number; provider: string } | { currency: SaleCurrency; error: string } | null>(null);
+  const [liveMap, setLiveMap] = useState<Partial<Record<SaleCurrency, number>>>({});
   const [loadingRate, startRate] = useTransition();
 
   useEffect(() => {
@@ -120,6 +126,7 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
     startRate(async () => {
       const r = await liveRateAction(c);
       setLive(r.ok && r.data ? { currency: c, rate: r.data.rate, provider: r.data.provider } : { currency: c, error: r.ok ? "No rate" : r.error });
+      if (r.ok && r.data) setLiveMap((m) => ({ ...m, [c]: r.data!.rate }));
     });
   };
   const keepsSavedRate = !!sale && sale.currency === currency && !refresh && !override;
@@ -130,10 +137,20 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
 
   const liveRate = live && "rate" in live && live.currency === currency ? live.rate : null;
   const rate = currency === "USD" ? 1 : override ? n(manualRate) : keepsSavedRate ? sale!.rate : liveRate;
-  const values = { gross: n(amounts.gross), tax: n(amounts.tax), vat: n(amounts.vat), fee: n(amounts.fee), bankFee: n(amounts.bankFee) };
-  const amountError = amounts.gross ? saleAmountError(values) : null;
-  const preview = rate && rate > 0 && !amountError && values.gross > 0 ? saleUsd({ ...values, rate }) : null;
+  // What arrived: by default the same currency and amount the client sent.
+  const receivedCur = rcurTouched ? rcur : currency;
+  const receivedAmt = amounts.received.trim() ? n(amounts.received) : receivedCur === currency ? n(amounts.gross) : 0;
+  useEffect(() => {
+    if (open && receivedCur !== "USD" && receivedCur !== currency && liveMap[receivedCur] == null) {
+      liveRateAction(receivedCur).then((r) => r.ok && r.data && setLiveMap((m) => ({ ...m, [receivedCur]: r.data!.rate })));
+    }
+  }, [open, receivedCur, currency, liveMap]);
+  const recvRate = receivedCur === currency ? rate : receivedCur === "USD" ? 1 : (liveMap[receivedCur] ?? null);
+  const values = { gross: receivedAmt, tax: n(amounts.tax), vat: n(amounts.vat), fee: n(amounts.fee), bankFee: n(amounts.bankFee) };
+  const amountError = amounts.gross && receivedAmt ? saleAmountError(values) : null;
+  const preview = recvRate && recvRate > 0 && !amountError && values.gross > 0 ? saleUsd({ ...values, rate: recvRate }) : null;
   const sym = CURRENCY_SYMBOL[currency];
+  const rsym = CURRENCY_SYMBOL[receivedCur];
   const clientNames = Object.keys(options.clients).sort((a, b) => a.localeCompare(b));
 
   const setT = (k: keyof typeof text) => (v: string) => setText((t) => ({ ...t, [k]: v }));
@@ -212,13 +229,14 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
             {department !== "FREELANCE" && <input type="hidden" name="platform" value={text.platform} />}
           </section>
 
-          <section className="grid gap-4 rounded-lg border p-3 sm:grid-cols-3">
+          <section className="grid gap-4 rounded-lg border p-4 sm:grid-cols-3">
+            <h3 className="text-base font-semibold sm:col-span-3">Client sent</h3>
             <Field label="Currency" name="currency" required errors={fe?.currency}>
               <NativeSelect id="f-currency" name="currency" value={currency} onChange={(e) => { setCurrency(e.target.value as SaleCurrency); setRefresh(false); }}>
                 {SALE_CURRENCIES.map((c) => <option key={c} value={c}>{c} ({CURRENCY_SYMBOL[c]})</option>)}
               </NativeSelect>
             </Field>
-            <Field label={`Gross / received (${sym})`} name="grossAmount" type="number" step="0.01" min={0} inputMode="decimal" required value={amounts.gross} onChange={setAmount("gross")} errors={fe?.grossAmount} />
+            <Field label={`Amount (${sym})`} name="grossAmount" type="number" step="0.01" min={0} inputMode="decimal" required value={amounts.gross} onChange={setAmount("gross")} errors={fe?.grossAmount} />
             <div className="grid gap-1.5">
               <span className="text-sm font-medium">Rate to USD</span>
               <div className="flex h-9 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm tabular-nums">
@@ -232,10 +250,18 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
               {currency !== "USD" && !override && live && "error" in live && live.currency === currency && <p className="text-xs text-destructive">{live.error}</p>}
               {currency !== "USD" && !override && liveRate && !keepsSavedRate && live && "provider" in live && <p className="text-xs text-muted-foreground">1 {currency} = {liveRate.toFixed(4)} USD · {live.provider}</p>}
             </div>
-            <Field label={`Tax (${sym})`} name="taxAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.tax} onChange={setAmount("tax")} placeholder="0" errors={fe?.taxAmount} />
-            <Field label={`VAT (${sym})`} name="vatAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.vat} onChange={setAmount("vat")} placeholder="0" errors={fe?.vatAmount} />
+            <h3 className="mt-2 border-t pt-4 text-base font-semibold sm:col-span-3">Received payment</h3>
+            <Field label="Received currency" name="receivedCurrency" required>
+              <NativeSelect id="f-rcur" name="receivedCurrency" value={receivedCur} onChange={(e) => { setRcur(e.target.value as SaleCurrency); setRcurTouched(true); }}>
+                {SALE_CURRENCIES.map((c) => <option key={c} value={c}>{c} ({CURRENCY_SYMBOL[c]})</option>)}
+              </NativeSelect>
+            </Field>
+            <Field label={`Received amount (${rsym})`} name="receivedAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.received} onChange={setAmount("received")} placeholder={receivedCur === currency ? (amounts.gross || "Same as sent") : "Required"} required={receivedCur !== currency} errors={fe?.receivedAmount} hint={receivedCur === currency ? "Leave empty if the full amount arrived" : undefined} />
             <div />
-            <Field label={`Platform / freelancer fee (${sym})`} name="feeAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.fee} onChange={setAmount("fee")} placeholder="0" errors={fe?.feeAmount} />
+            <Field label={`Tax (${rsym})`} name="taxAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.tax} onChange={setAmount("tax")} placeholder="0" errors={fe?.taxAmount} />
+            <Field label={`VAT (${rsym})`} name="vatAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.vat} onChange={setAmount("vat")} placeholder="0" errors={fe?.vatAmount} />
+            <div />
+            <Field label={`Platform / freelancer fee (${rsym})`} name="feeAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.fee} onChange={setAmount("fee")} placeholder="0" errors={fe?.feeAmount} />
             <input type="hidden" name="bankFeeAmount" value={amounts.bankFee} />
             {currency !== "USD" && (
               <div className="grid content-start gap-2 text-sm">
@@ -267,7 +293,7 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
             ) : preview ? (
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="text-muted-foreground">
-                  {formatMoney(values.gross, currency)} → {formatUSD(preview.grossUsd)} − deductions {formatUSD(preview.grossUsd - preview.netUsd)}
+                  {formatMoney(n(amounts.gross), currency)} sent · {formatMoney(values.gross, receivedCur)} received − deductions {formatMoney(values.tax + values.vat + values.fee + values.bankFee, receivedCur)}{receivedCur !== currency ? "" : ""}
                 </span>
                 <span className="font-semibold">Net {formatUSD(preview.netUsd)}</span>
               </div>

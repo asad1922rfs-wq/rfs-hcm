@@ -845,6 +845,10 @@ model SaleEntry {
   account         String?         @db.VarChar(60)
   currency        SaleCurrency
   grossAmount     Decimal         @db.Decimal(14, 2)
+  /// What actually arrived (may be another currency, e.g. client paid EUR, bank received GBP).
+  /// When set, tax / VAT / fees are in this currency and the net is valued from it.
+  receivedCurrency SaleCurrency?
+  receivedAmount  Decimal?        @db.Decimal(14, 2)
   taxAmount       Decimal         @default(0) @db.Decimal(14, 2)
   vatAmount       Decimal         @default(0) @db.Decimal(14, 2)
   /// Platform / freelancer fee

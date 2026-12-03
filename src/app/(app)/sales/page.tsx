@@ -85,7 +85,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   ]);
   const rows = all.filter((r) => (!dept || r.department === dept) && (!status || r.status === status));
   const hasVat = rows.some((r) => r.tax + r.vat > 0);
-  const span = hasVat ? 10 : 9;
+  const span = hasVat ? 11 : 10;
   const s = summarise(all, { from, to });
   const p = summarise(prev);
   const monthLocked = !custom && locks.has(month);
@@ -116,7 +116,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const editValues = (r: SaleRow) => ({
     id: r.id, saleDate: r.saleDate, department: r.department, status: r.status, ownerEmployeeId: r.ownerEmployeeId, client: r.client,
     contactPhone: r.contactPhone, contactEmail: r.contactEmail, project: r.project, website: r.website, milestoneId: r.milestoneId, platform: r.platform,
-    paymentMode: r.paymentMode, account: r.account, currency: r.currency, gross: r.gross, tax: r.tax, vat: r.vat, fee: r.fee, bankFee: r.bankFee,
+    paymentMode: r.paymentMode, account: r.account, currency: r.currency, gross: r.gross, receivedCurrency: r.receivedCurrency, received: r.received, receivedSet: r.receivedSet, tax: r.tax, vat: r.vat, fee: r.fee, bankFee: r.bankFee,
     rate: r.savedRate, fxSource: r.fxSource, deliveryDate: r.deliveryDate, paymentDate: r.paymentDate, reference: r.reference, notes: r.notes,
   });
   const avgDeal = s.combined.count ? s.combined.netUsd / s.combined.count : 0;
@@ -258,6 +258,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                 <TableHead className="hidden sm:table-cell">Delivery date</TableHead>
                 <TableHead>Currency</TableHead>
                 <TableHead className="text-right">Agreed amount</TableHead>
+                <TableHead className="text-right">Received</TableHead>
                 <TableHead className="hidden text-right lg:table-cell">Bank / platform fee</TableHead>
                 {hasVat && <TableHead className="hidden text-right lg:table-cell">Tax / VAT</TableHead>}
                 <TableHead className="text-right">Payout amount</TableHead>
@@ -268,9 +269,9 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
             </TableHeader>
             <TableBody>
               {rows.map((r) => {
-                const payout = Math.round((r.gross - r.fee - r.bankFee - r.tax - r.vat) * 100) / 100;
+                const payout = Math.round((r.received - r.fee - r.bankFee - r.tax - r.vat) * 100) / 100;
                 const mine = isAdmin || r.ownerEmployeeId === actor.employeeId;
-                const m = (x: number) => formatMoney(x, r.currency);
+                const m = (x: number) => formatMoney(x, r.receivedCurrency);
                 return (
                   <TableRow key={r.id} className="align-top">
                     <TableCell className="whitespace-nowrap font-medium">{r.milestoneId ?? formatDate(d0(r.saleDate)).slice(0, 6)}</TableCell>
@@ -285,7 +286,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                     </TableCell>
                     <TableCell className="hidden whitespace-nowrap sm:table-cell">{formatDate(d0(r.deliveryDate ?? r.saleDate))}</TableCell>
                     <TableCell>{r.currency}</TableCell>
-                    <TableCell className="whitespace-nowrap text-right tabular-nums">{m(r.gross)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">{formatMoney(r.gross, r.currency)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">{m(r.received)}{r.receivedCurrency !== r.currency && <span className="block text-[11px] text-muted-foreground">{r.receivedCurrency}</span>}</TableCell>
                     <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.fee + r.bankFee)}</TableCell>
                     {hasVat && <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.tax + r.vat)}</TableCell>}
                     <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">{m(payout)}</TableCell>

@@ -33,6 +33,8 @@ const saleSchema = z.object({
   account: text(60),
   currency: z.enum(SALE_CURRENCIES, { error: "Choose the currency." }),
   grossAmount: amount("Gross amount", true),
+  receivedCurrency: z.preprocess(blank, z.enum(SALE_CURRENCIES).optional()),
+  receivedAmount: z.preprocess(blank, z.coerce.number({ error: "Received amount must be a number." }).min(0).max(MAX_SALE_AMOUNT).optional()),
   taxAmount: amount("Tax"),
   vatAmount: amount("VAT"),
   feeAmount: amount("Platform fee"),
