@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Field, FormMessage, NativeSelect, SubmitButton } from "@/components/form";
 import { CURRENCY_SYMBOL, SALE_CURRENCIES, type SaleCurrency } from "@/core/sales/tracking";
 import type { ActionResult } from "@/server/errors";
-import { deleteBankAction, removeCompanyLogoAction, saveBankAction, saveCompanyAction } from "./actions";
+import { saveBankAction, saveCompanyAction } from "./actions";
 
 function useSaved(state: ActionResult | null, close: () => void) {
   const router = useRouter();
@@ -121,4 +121,3 @@ export function SmallAction({ run, label, confirmText, icon }: { run: () => Prom
   );
 }
 
-export { deleteBankAction, removeCompanyLogoAction };

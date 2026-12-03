@@ -3,7 +3,8 @@ import { listCompanies } from "@/server/services/invoice-companies";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/common";
-import { BankDialog, CompanyDialog, deleteBankAction, removeCompanyLogoAction, SmallAction } from "./companies-ui";
+import { BankDialog, CompanyDialog, SmallAction } from "./companies-ui";
+import { deleteBankAction, removeCompanyLogoAction } from "./actions";
 
 export const metadata = { title: "Invoice settings" };
 
