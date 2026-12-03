@@ -85,7 +85,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   ]);
   const rows = all.filter((r) => (!dept || r.department === dept) && (!status || r.status === status));
   const hasVat = rows.some((r) => r.tax + r.vat > 0);
-  const span = hasVat ? 11 : 10;
+  const span = hasVat ? 10 : 9;
   const s = summarise(all, { from, to });
   const p = summarise(prev);
   const monthLocked = !custom && locks.has(month);
@@ -259,7 +259,6 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                 <TableHead>Currency</TableHead>
                 <TableHead className="text-right">Agreed amount</TableHead>
                 <TableHead className="hidden text-right lg:table-cell">Bank / platform fee</TableHead>
-                <TableHead className="hidden text-right lg:table-cell">Bank deposit fee cut</TableHead>
                 {hasVat && <TableHead className="hidden text-right lg:table-cell">Tax / VAT</TableHead>}
                 <TableHead className="text-right">Payout amount</TableHead>
                 <TableHead>Status</TableHead>
@@ -287,8 +286,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                     <TableCell className="hidden whitespace-nowrap sm:table-cell">{formatDate(d0(r.deliveryDate ?? r.saleDate))}</TableCell>
                     <TableCell>{r.currency}</TableCell>
                     <TableCell className="whitespace-nowrap text-right tabular-nums">{m(r.gross)}</TableCell>
-                    <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.fee)}</TableCell>
-                    <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.bankFee)}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.fee + r.bankFee)}</TableCell>
                     {hasVat && <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.tax + r.vat)}</TableCell>}
                     <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">{m(payout)}</TableCell>
                     <TableCell><StatusBadge s={r.status} /></TableCell>

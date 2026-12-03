@@ -392,7 +392,6 @@ const SALE_COLUMNS: Column[] = [
   { header: "Currency", key: "currency", width: 9 },
   { header: "Agreed Amount", key: "gross", width: 14 },
   { header: "Bank / Platform Fee", key: "fee", width: 14 },
-  { header: "Bank Deposit Fee Cut", key: "bankFee", width: 15 },
   { header: "Tax / VAT", key: "vat", width: 12 },
   { header: "Payout Amount", key: "payout", width: 14 },
   { header: "Status", key: "status", width: 15 },
@@ -415,10 +414,10 @@ function departmentSheet(wb: ExcelJS.Workbook, name: string, title: string, peri
   for (const r of ordered) {
     const row = ws.addRow({
       milestone: r.milestoneId ?? fmtIso(r.saleDate), client: r.client, project: [r.website, r.project].filter(Boolean).join(" · "),
-      delivery: fmtIso(r.deliveryDate ?? r.saleDate), currency: r.currency, gross: r.gross, fee: r.fee, bankFee: r.bankFee, vat: round2(r.tax + r.vat),
+      delivery: fmtIso(r.deliveryDate ?? r.saleDate), currency: r.currency, gross: r.gross, fee: round2(r.fee + r.bankFee), vat: round2(r.tax + r.vat),
       payout: round2(r.gross - r.fee - r.bankFee - r.tax - r.vat), status: SALE_STATUS_LABEL[r.status], netUsd: r.netUsd, owner: r.ownerName ?? "", notes: r.notes ?? "",
     });
-    for (const k of ["gross", "fee", "bankFee", "vat", "payout"]) row.getCell(k).numFmt = moneyFmt(r.currency);
+    for (const k of ["gross", "fee", "vat", "payout"]) row.getCell(k).numFmt = moneyFmt(r.currency);
     row.getCell("netUsd").numFmt = USD_FMT;
   }
   // Subtotals in USD only (original amounts mix currencies and cannot be added up).

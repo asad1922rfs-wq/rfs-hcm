@@ -236,7 +236,7 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
             <Field label={`VAT (${sym})`} name="vatAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.vat} onChange={setAmount("vat")} placeholder="0" errors={fe?.vatAmount} />
             <div />
             <Field label={`Platform / freelancer fee (${sym})`} name="feeAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.fee} onChange={setAmount("fee")} placeholder="0" errors={fe?.feeAmount} />
-            <Field label={`Bank deposit fee cut (${sym})`} name="bankFeeAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.bankFee} onChange={setAmount("bankFee")} placeholder="0" errors={fe?.bankFeeAmount} hint="Charge taken when the money is deposited" />
+            <input type="hidden" name="bankFeeAmount" value={amounts.bankFee} />
             {currency !== "USD" && (
               <div className="grid content-start gap-2 text-sm">
                 <label className="flex items-center gap-2">
