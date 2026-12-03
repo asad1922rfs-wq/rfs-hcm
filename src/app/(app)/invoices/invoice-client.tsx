@@ -135,19 +135,19 @@ export function InvoiceEditor({ draft, clients, people, defaultTaxRate, defaultT
       </section>
 
       <section className="overflow-hidden rounded-lg border">
-        <div className="hidden grid-cols-[1fr_80px_120px_80px_120px_36px] gap-2 bg-muted/60 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid">
+        <div className="hidden grid-cols-[minmax(0,1fr)_72px_120px_72px_110px_36px] gap-2 bg-muted/60 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid">
           <span>Products &amp; services</span><span className="text-right">Qty</span><span className="text-right">Unit price ({sym})</span><span className="text-right">VAT %</span><span className="text-right">Amount</span><span />
         </div>
         {lines.map((l) => (
-          <div key={l.key} className="grid gap-2 border-t px-3 py-3 first:border-t-0 md:grid-cols-[1fr_80px_120px_80px_120px_36px] md:items-start">
-            <div className="grid gap-1.5">
+          <div key={l.key} className="grid gap-2 border-t px-3 py-3 first:border-t-0 md:grid-cols-[minmax(0,1fr)_72px_120px_72px_110px_36px] md:items-start">
+            <div className="grid min-w-0 gap-1.5">
               <Input aria-label="Item" placeholder="Item, e.g. Managed Email Hosting" value={l.title} maxLength={200} onChange={(e) => setLine(l.key, { title: e.target.value })} />
               <Input aria-label="Description" placeholder="Description (optional)" value={l.description} maxLength={500} className="h-8 text-xs" onChange={(e) => setLine(l.key, { description: e.target.value })} />
             </div>
-            <Input aria-label="Quantity" type="number" min={0} step="0.01" inputMode="decimal" className="text-right" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} />
-            <Input aria-label="Unit price" type="number" min={0} step="0.01" inputMode="decimal" className="text-right" value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
-            <Input aria-label="VAT percent" type="number" min={0} max={100} step="0.01" inputMode="decimal" className="text-right" value={l.taxRate} onChange={(e) => setLine(l.key, { taxRate: e.target.value })} />
-            <div className="flex h-9 items-center justify-end text-sm font-medium tabular-nums">{m(Math.round(n(l.quantity) * n(l.unitPrice) * 100) / 100)}</div>
+            <Input aria-label="Quantity" type="number" min={0} step="0.01" inputMode="decimal" className="min-w-0 px-2 text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} />
+            <Input aria-label="Unit price" type="number" min={0} step="0.01" inputMode="decimal" className="min-w-0 px-2 text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
+            <Input aria-label="VAT percent" type="number" min={0} max={100} step="0.01" inputMode="decimal" className="min-w-0 px-2 text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" value={l.taxRate} onChange={(e) => setLine(l.key, { taxRate: e.target.value })} />
+            <div className="flex h-9 items-center justify-end whitespace-nowrap text-sm font-medium tabular-nums">{m(Math.round(n(l.quantity) * n(l.unitPrice) * 100) / 100)}</div>
             <Button type="button" variant="ghost" size="icon" className="size-9" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><X className="size-4" /></Button>
           </div>
         ))}
