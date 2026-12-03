@@ -144,8 +144,6 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         }
       />
 
-      <RateBoard canEdit={isAdmin} board={{ mode: board.mode, manual: board.manual, live: board.live && { ...board.live, fetchedAt: board.live.fetchedAt.toISOString() } }} />
-
       <Card className="mb-6 py-4">
         <CardContent className="flex flex-wrap items-end gap-3">
           <div className="flex items-center gap-1">
@@ -242,6 +240,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           </Card>
         </section>
       )}
+
+      <RateBoard canEdit={isAdmin} board={{ mode: board.mode, manual: board.manual, live: board.live && { ...board.live, fetchedAt: board.live.fetchedAt.toISOString() } }} />
 
       <nav className="flex flex-wrap gap-1 border-b">
         {tab(undefined, "All", countFor())}
