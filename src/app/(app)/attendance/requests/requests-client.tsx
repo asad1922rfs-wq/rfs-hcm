@@ -68,7 +68,7 @@ export function RequestWaiverDialog({ left, min, max, defaultOpen }: { left: Rec
 }
 
 export function DecideWaiverButtons({ id, name, blockedReason }: { id: string; name: string; blockedReason: string | null }) {
-  const [note, setNote] = useState("");
+  const note = "";
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const decide = (approve: boolean) =>
@@ -94,8 +94,7 @@ export function DecideWaiverButtons({ id, name, blockedReason }: { id: string; n
             <DialogTitle>Reject attendance request · {name}</DialogTitle>
             <DialogDescription>The employee will see your note.</DialogDescription>
           </DialogHeader>
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (required)" rows={3} maxLength={1000} />
-          <Button variant="destructive" disabled={pending || note.trim().length < 3} onClick={() => decide(false)}>Reject</Button>
+          <Button variant="destructive" disabled={pending} onClick={() => decide(false)}>Reject</Button>
         </DialogContent>
       </Dialog>
     </div>
@@ -192,8 +191,7 @@ export function BulkDecideProvider({ ids, children }: { ids: string[]; children:
                 <DialogTitle>Reject {label}?</DialogTitle>
                 <DialogDescription>This note is sent to every selected employee.</DialogDescription>
               </DialogHeader>
-              <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (required)" rows={3} maxLength={1000} />
-              <Button variant="destructive" disabled={pending || note.trim().length < 3} onClick={() => run("REJECT")}>
+              <Button variant="destructive" disabled={pending} onClick={() => run("REJECT")}>
                 {pending && <Loader2 className="size-3.5 animate-spin" />} Reject {label}
               </Button>
             </DialogContent>

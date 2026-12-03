@@ -81,7 +81,7 @@ async function dayHours(employeeId: string, date: string) {
   return { day, requiredMinutes: requiredShiftMinutes(rule) };
 }
 
-/** Manager approves their team; HR approves anyone. Nobody decides their own. Rejecting needs a note. */
+/** Manager approves their team; HR approves anyone. Nobody decides their own. A note is optional. */
 export async function decideLateWaiver(actor: Actor, id: string, approve: boolean, note: string) {
   const r = await loadRequest(id);
   if (r.status !== "PENDING") throw new AppError(`This request is already ${r.status.toLowerCase()}.`);
@@ -89,7 +89,6 @@ export async function decideLateWaiver(actor: Actor, id: string, approve: boolea
   if (!(await canAccessEmployee(actor, "attendance.approve", r.employeeId))) throw new ForbiddenError();
   const date = iso(r.workDate);
   const decisionNote = note.trim() || null;
-  if (!approve && (!decisionNote || decisionNote.length < 3)) throw new AppError("Give a reason for rejecting — the employee will see it.");
   if (approve && (await isPayrollLockedFor(date))) throw new AppError("Payroll for that month is already approved, so its attendance is locked. Reject this request instead.");
 
   const { day, requiredMinutes } = await dayHours(r.employeeId, date);

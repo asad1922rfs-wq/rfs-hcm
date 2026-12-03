@@ -139,11 +139,15 @@ function InvoicePage({ d, logo }: { d: InvoicePdfData; logo: string | null }) {
         </View>
       </View>
 
+      {d.comments ? (
+        <View style={s.section}>
+          <Text style={s.h2} minPresenceAhead={40}>Comments</Text>
+          <Text style={s.para}>{d.comments}</Text>
+        </View>
+      ) : null}
       <View style={s.section}>
-        <Text style={s.h2} minPresenceAhead={60}>Comments</Text>
-        {d.comments ? <Text style={s.para}>{d.comments}</Text> : null}
+        {bank ? <Text style={s.h2} minPresenceAhead={60}>Bank details</Text> : null}
         {bank ? <Text style={s.para}>{bank}</Text> : null}
-        {d.number && bank ? <Text style={[s.para, s.muted]}>Please use {d.number} as the payment reference.</Text> : null}
         {footer ? <Text>{footer}</Text> : null}
       </View>
 

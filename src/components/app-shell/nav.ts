@@ -7,14 +7,15 @@ export type NavIcon =
 
 /** `badge`: pending items waiting for the actor (shown as a pill). */
 export type NavItem = { href: string; label: string; icon: NavIcon; soon?: boolean; badge?: number };
-export type NavSection = { title: string; items: NavItem[] };
+export type NavApp = "hcm" | "sales";
+export type NavSection = { title: string; app: NavApp; items: NavItem[] };
 
 type Grant = { permission: Permission; scope?: Scope };
 /** `anyOf`: shown when the actor has at least one of these grants. */
 /** `selfOnlyWhen`: an actor with only the self scope of `permission` sees the item only when this flag is set. */
 type Rule = Omit<NavItem, "badge"> & { permission?: Permission; scope?: Scope; anyOf?: Grant[]; requiresEmployee?: boolean; selfOnlyWhen?: "hasOwnLoans" };
 
-const SECTIONS: { title: string; items: Rule[] }[] = [
+const SECTIONS: { title: string; app?: NavApp; items: Rule[] }[] = [
   {
     title: "Overview",
     items: [
@@ -44,17 +45,13 @@ const SECTIONS: { title: string; items: Rule[] }[] = [
     ],
   },
   {
-    title: "Sales & CRM",
+    title: "Sales",
+    app: "sales",
     items: [
-      { href: "/crm", label: "CRM dashboard", icon: "crm", permission: "crm.report.read", scope: "team" },
-      { href: "/crm/leads", label: "Leads", icon: "leads", permission: "crm.lead.read", scope: "self" },
-      { href: "/crm/pipeline", label: "Pipeline", icon: "pipeline", permission: "crm.deal.read", scope: "self" },
-      { href: "/crm/follow-ups", label: "Follow-ups", icon: "followups", permission: "crm.lead.read", scope: "self" },
-      { href: "/clients", label: "Clients", icon: "clients", permission: "client.read", scope: "all" },
-      { href: "/projects", label: "Projects", icon: "projects", permission: "project.read", scope: "self" },
+      { href: "/sales", label: "Sales tracking", icon: "sales", permission: "sales.read", scope: "self" },
       { href: "/invoices", label: "Invoices", icon: "invoices", permission: "invoice.read", scope: "all" },
-      { href: "/sales", label: "Sales", icon: "sales", permission: "sales.read", scope: "self" },
-      { href: "/crm/reports", label: "Sales reports", icon: "crmreports", permission: "crm.report.read", scope: "team" },
+      { href: "/clients", label: "Clients", icon: "clients", permission: "client.read", scope: "all" },
+      { href: "/settings/invoicing", label: "Invoice settings", icon: "company", permission: "invoice.settings", scope: "all" },
     ],
   },
   {
@@ -64,7 +61,6 @@ const SECTIONS: { title: string; items: Rule[] }[] = [
       { href: "/settings/organisation", label: "Departments & titles", icon: "organisation", permission: "settings.organisation", scope: "all" },
       { href: "/settings/shifts", label: "Shifts", icon: "shifts", permission: "settings.organisation", scope: "all" },
       { href: "/settings/holidays", label: "Holidays", icon: "holidays", permission: "settings.organisation", scope: "all" },
-      { href: "/settings/invoicing", label: "Invoicing", icon: "invoices", permission: "invoice.settings", scope: "all" },
       { href: "/settings/leave-types", label: "Leave types", icon: "leave", permission: "settings.organisation", scope: "all" },
       { href: "/settings/devices", label: "Biometric devices", icon: "devices", permission: "device.manage", scope: "all" },
       { href: "/settings/users", label: "Users", icon: "users", permission: "user.manage", scope: "all" },
@@ -76,6 +72,7 @@ const SECTIONS: { title: string; items: Rule[] }[] = [
 export function navigationFor(actor: Actor, badges: Record<string, number> = {}, flags: { hasOwnLoans?: boolean } = {}): NavSection[] {
   return SECTIONS.map((section) => ({
     title: section.title,
+    app: section.app ?? "hcm",
     items: section.items
       .filter((i) =>
         (!i.permission || hasScope(actor.grants, i.permission, i.scope))

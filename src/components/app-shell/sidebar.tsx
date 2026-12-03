@@ -7,7 +7,10 @@ import {
   FileText, Contact, PartyPopper, BarChart3, CalendarClock, FolderKanban, Kanban, LayoutGrid, UserPlus, ScrollText, ShieldCheck, TrendingUp, UserCircle, UserCog, Users, Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { NavIcon, NavSection } from "./nav";
+import type { NavApp, NavIcon, NavSection } from "./nav";
+
+const SALES_PATHS = ["/sales", "/invoices", "/clients", "/settings/invoicing"];
+export const appOf = (path: string): NavApp => (SALES_PATHS.some((p) => path === p || path.startsWith(`${p}/`)) ? "sales" : "hcm");
 
 const ICONS: Record<NavIcon, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
@@ -40,11 +43,24 @@ const ICONS: Record<NavIcon, React.ComponentType<{ className?: string }>> = {
 
 export function SidebarNav({ sections, onNavigate }: { sections: NavSection[]; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const app = appOf(pathname);
+  const hasSales = sections.some((s) => s.app === "sales");
+  sections = sections.filter((s) => s.app === app);
   const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   // The most specific item wins: /attendance/requests highlights "Attendance requests", not "Attendance".
   const activeHref = sections.flatMap((s) => s.items).filter((i) => matches(i.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav className="flex flex-col gap-6 px-3 py-4" aria-label="Main">
+      {hasSales && (
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-sidebar-accent p-1" role="tablist" aria-label="App">
+          {([["hcm", "HCM", "/dashboard"], ["sales", "Sales", "/sales"]] as const).map(([key, label, href]) => (
+            <Link key={key} href={href} onClick={onNavigate} role="tab" aria-selected={app === key}
+              className={cn("rounded-md px-3 py-1.5 text-center text-sm font-semibold transition-colors", app === key ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm" : "text-sidebar-foreground/70 hover:text-sidebar-foreground")}>
+              {label}
+            </Link>
+          ))}
+        </div>
+      )}
       {sections.map((section) => (
         <div key={section.title}>
           <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/50">{section.title}</p>
