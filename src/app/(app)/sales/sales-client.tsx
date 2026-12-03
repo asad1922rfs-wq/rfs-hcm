@@ -153,6 +153,27 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
     startTransition(() => action(fd));
   };
 
+  const same = !receivedGiven;
+  const setSame = (v: boolean) => {
+    if (v) {
+      setRcurTouched(false);
+      setAmounts((a) => ({ ...a, received: "" }));
+      setTaxTyped(false);
+    } else {
+      setRcurTouched(true);
+      setRcur(currency);
+      setAmounts((a) => ({ ...a, received: a.received || a.gross }));
+    }
+  };
+  const deductions = values.tax + values.vat + values.fee + values.bankFee + (receivedGiven ? n(taxValue) : 0);
+  const step = (no: number, title: string, hint?: string) => (
+    <div className="flex items-baseline gap-2 sm:col-span-full">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{no}</span>
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -162,18 +183,17 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
           <Button><Plus className="size-4" /> Add sale</Button>
         )}
       </DialogTrigger>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
+      <DialogContent className="max-h-[92vh] overflow-y-auto p-0 sm:max-w-3xl">
+        <DialogHeader className="border-b px-6 pt-6 pb-4">
           <DialogTitle>{sale ? "Edit sale" : "Add sale"}</DialogTitle>
-          <DialogDescription>
-            Amounts are in the billing currency; tax, VAT and fees in the same currency. The USD rate is fetched live when you save and stays with the entry.
-          </DialogDescription>
+          <DialogDescription>Fill in the three steps. USD is calculated with the rates from the Exchange rates panel.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="grid gap-5">
+        <form onSubmit={onSubmit} className="grid gap-6 px-6 pb-0">
           {state && !state.ok && <FormMessage state={state} />}
 
-          <section className="grid gap-4 sm:grid-cols-3">
-            <Field label="Sale date" name="saleDate" type="date" required defaultValue={sale?.saleDate ?? today} errors={fe?.saleDate} />
+          <section className="grid gap-4 sm:grid-cols-4">
+            {step(1, "Sale")}
+            <Field label="Date" name="saleDate" type="date" required defaultValue={sale?.saleDate ?? today} errors={fe?.saleDate} />
             <Field label="Department" name="department" required errors={fe?.department}>
               <NativeSelect id="f-department" name="department" value={department} onChange={(e) => setDepartment(e.target.value as SalesDepartment)}>
                 {SALES_DEPARTMENTS.map((d) => <option key={d} value={d}>{SALES_DEPARTMENT_LABEL[d]}</option>)}
@@ -184,88 +204,108 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
                 {SALE_STATUSES.map((s) => <option key={s} value={s}>{SALE_STATUS_LABEL[s]}</option>)}
               </NativeSelect>
             </Field>
-            {options.salespeople.length > 0 && (
+            {options.salespeople.length > 0 ? (
               <Field label="Salesperson" name="ownerEmployeeId" errors={fe?.ownerEmployeeId}>
                 <NativeSelect id="f-ownerEmployeeId" name="ownerEmployeeId" defaultValue={sale ? (sale.ownerEmployeeId ?? "") : (options.defaultOwnerId ?? "")}>
-                  <option value="">— Unassigned / company —</option>
-                  {options.salespeople.map((p) => <option key={p.id} value={p.id}>{p.fullName} ({p.employeeCode})</option>)}
+                  <option value="">— Company —</option>
+                  {options.salespeople.map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
                 </NativeSelect>
               </Field>
-            )}
-            <OptionSelect label="Payment mode" name="paymentMode" options={options.paymentMode} value={text.paymentMode} onChange={setT("paymentMode")} placeholder="e.g. Upsell" />
-            <OptionSelect label="Account / channel" name="account" options={options.account} value={text.account} onChange={setT("account")} placeholder="e.g. Lloyds" />
+            ) : <div />}
           </section>
 
-          <section className="grid gap-4 sm:grid-cols-3">
-            <Field label="Client name" name="client" required maxLength={200} value={text.client} onChange={(e) => onClient(e.target.value)} list="sale-clients" errors={fe?.client} placeholder="Type or pick a client" />
+          <section className="grid gap-4 sm:grid-cols-4">
+            {step(2, "Client", "pick an existing client to fill in their details")}
+            <Field label="Client name" name="client" required maxLength={200} value={text.client} onChange={(e) => onClient(e.target.value)} list="sale-clients" errors={fe?.client} placeholder="Type or pick" className="sm:col-span-2" />
             <datalist id="sale-clients">{clientNames.map((c) => <option key={c} value={c} />)}</datalist>
-            <Field label="Phone" name="contactPhone" maxLength={40} value={text.contactPhone} onChange={(e) => setT("contactPhone")(e.target.value)} errors={fe?.contactPhone} />
-            <Field label="Email" name="contactEmail" type="email" maxLength={120} value={text.contactEmail} onChange={(e) => setT("contactEmail")(e.target.value)} errors={fe?.contactEmail} />
-            <Field label="Project / package / task" name="project" maxLength={200} defaultValue={sale?.project ?? ""} errors={fe?.project} placeholder="e.g. 1 year maintenance" className="sm:col-span-2" />
+            <Field label="Work / task" name="project" maxLength={200} defaultValue={sale?.project ?? ""} errors={fe?.project} placeholder="e.g. Homepage UI" className="sm:col-span-2" />
             <Field label="Website" name="website" maxLength={200} value={text.website} onChange={(e) => setT("website")(e.target.value)} errors={fe?.website} placeholder="example.com" />
-            {department === "FREELANCE" && (
+            {department === "FREELANCE" ? (
               <>
-                <OptionSelect label="Platform" name="platform" options={options.platform} value={text.platform} onChange={setT("platform")} placeholder="e.g. Upwork" />
                 <Field label="Milestone ID" name="milestoneId" maxLength={40} defaultValue={sale?.milestoneId ?? ""} errors={fe?.milestoneId} placeholder="e.g. M-03" />
+                <OptionSelect label="Platform" name="platform" options={options.platform} value={text.platform} onChange={setT("platform")} placeholder="e.g. Upwork" />
               </>
-            )}
-            {department !== "FREELANCE" && <input type="hidden" name="platform" value={text.platform} />}
+            ) : <input type="hidden" name="platform" value={text.platform} />}
           </section>
 
-          <section className="grid gap-4 rounded-lg border p-4 sm:grid-cols-3">
-            <h3 className="text-base font-semibold sm:col-span-3">Client sent</h3>
-            <Field label="Currency" name="currency" required errors={fe?.currency}>
-              <NativeSelect id="f-currency" name="currency" value={currency} onChange={(e) => { setCurrency(e.target.value as SaleCurrency); }}>
-                {SALE_CURRENCIES.map((c) => <option key={c} value={c}>{c} ({CURRENCY_SYMBOL[c]})</option>)}
-              </NativeSelect>
-            </Field>
-            <Field label={`Amount (${sym})`} name="grossAmount" type="number" step="0.01" min={0} inputMode="decimal" required value={amounts.gross} onChange={setAmount("gross")} errors={fe?.grossAmount} />
-            <div className="grid gap-1.5">
-              <span className="text-sm font-medium">Rate to USD</span>
-              <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm tabular-nums">{rate ? rate.toFixed(4) : "—"}</div>
-              <p className="text-xs text-muted-foreground">From the Exchange rates panel on the Sales page</p>
-            </div>
-            <h3 className="mt-2 border-t pt-4 text-base font-semibold sm:col-span-3">Received payment</h3>
-            <Field label="Received currency" name="receivedCurrency" required>
-              <NativeSelect id="f-rcur" name="receivedCurrency" value={receivedCur} onChange={(e) => { setRcur(e.target.value as SaleCurrency); setRcurTouched(true); }}>
-                {SALE_CURRENCIES.map((c) => <option key={c} value={c}>{c} ({CURRENCY_SYMBOL[c]})</option>)}
-              </NativeSelect>
-            </Field>
-            <Field label={`Received amount (${rsym})`} name="receivedAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.received} onChange={setAmount("received")} placeholder={receivedCur === currency ? (amounts.gross || "Same as sent") : "Required"} required={receivedCur !== currency} errors={fe?.receivedAmount} hint={receivedCur === currency ? "Leave empty if the full amount arrived" : undefined} />
-            <div />
-            <Field label={receivedGiven ? `Tax / cut (${rsym}) · auto` : `Tax (${rsym})`} name="taxAmount" type="number" step="0.01" min={0} inputMode="decimal" value={taxValue}
-              onChange={(e) => { setTaxTyped(true); setAmount("tax")(e); }} placeholder="0" errors={fe?.taxAmount}
-              hint={receivedGiven && expected != null ? `Expected ${formatMoney(expected, receivedCur)} − received ${formatMoney(receivedAmt, receivedCur)}` : undefined} />
-            <Field label={`VAT (${rsym})`} name="vatAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.vat} onChange={setAmount("vat")} placeholder="0" errors={fe?.vatAmount} />
-            <div />
-            <Field label={`Platform / freelancer fee (${rsym})`} name="feeAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.fee} onChange={setAmount("fee")} placeholder="0" errors={fe?.feeAmount} />
-            <input type="hidden" name="bankFeeAmount" value={amounts.bankFee} />
-          </section>
-
-          <section className="grid gap-4 sm:grid-cols-3">
-            <Field label="Delivery date" name="deliveryDate" type="date" defaultValue={sale?.deliveryDate ?? ""} errors={fe?.deliveryDate} />
-            <Field label="Payment date" name="paymentDate" type="date" defaultValue={sale?.paymentDate ?? ""} errors={fe?.paymentDate} />
-            <Field label="Reference / txn ID" name="reference" maxLength={120} defaultValue={sale?.reference ?? ""} errors={fe?.reference} />
-            <Field label="Notes" name="notes" maxLength={500} defaultValue={sale?.notes ?? ""} errors={fe?.notes} className="sm:col-span-3" />
-          </section>
-
-          <div className="rounded-md bg-muted/50 px-3 py-2.5 text-sm">
-            {amountError ? (
-              <span className="text-destructive">{amountError}</span>
-            ) : preview ? (
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-muted-foreground">
-                  {formatMoney(n(amounts.gross), currency)} sent · {formatMoney(values.gross, receivedCur)} received − deductions {formatMoney(values.tax + values.vat + values.fee + values.bankFee, receivedCur)}{receivedCur !== currency ? "" : ""}
-                </span>
-                <span className="font-semibold">Net {formatUSD(preview.netUsd)}</span>
+          <section className="grid gap-4">
+            {step(3, "Money")}
+            <div className="grid items-stretch gap-3 md:grid-cols-[1fr_auto_1fr]">
+              <div className="grid gap-3 rounded-lg border p-4">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Client sent</div>
+                <div className="grid grid-cols-[110px_1fr] gap-2">
+                  <NativeSelect id="f-currency" name="currency" aria-label="Currency sent" value={currency} onChange={(e) => setCurrency(e.target.value as SaleCurrency)}>
+                    {SALE_CURRENCIES.map((c) => <option key={c} value={c}>{c} {CURRENCY_SYMBOL[c]}</option>)}
+                  </NativeSelect>
+                  <Input name="grossAmount" aria-label="Amount sent" type="number" step="0.01" min={0} inputMode="decimal" required value={amounts.gross} onChange={setAmount("gross")} placeholder={`0.00 ${sym}`} className="text-right text-base font-semibold tabular-nums" />
+                </div>
+                {fe?.grossAmount && <p className="text-xs text-destructive">{fe.grossAmount[0]}</p>}
+                <p className="text-xs text-muted-foreground">1 {currency} = {rate ? rate.toFixed(4) : "—"} USD</p>
               </div>
-            ) : (
-              <span className="text-muted-foreground">Net USD appears here as you type.</span>
-            )}
-          </div>
+              <div className="hidden items-center justify-center text-2xl text-muted-foreground md:flex" aria-hidden>→</div>
+              <div className="grid content-start gap-3 rounded-lg border p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">You received</span>
+                  <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} className="size-3.5" /> Same as sent</label>
+                </div>
+                {same ? (
+                  <>
+                    <div className="flex h-9 items-center justify-end rounded-md border bg-muted/40 px-3 text-base font-semibold tabular-nums">{formatMoney(n(amounts.gross), currency)}</div>
+                    <input type="hidden" name="receivedCurrency" value={currency} />
+                    <input type="hidden" name="receivedAmount" value="" />
+                    <p className="text-xs text-muted-foreground">Untick if a different amount or currency arrived.</p>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-[110px_1fr] gap-2">
+                      <NativeSelect id="f-rcur" name="receivedCurrency" aria-label="Currency received" value={receivedCur} onChange={(e) => { setRcur(e.target.value as SaleCurrency); setRcurTouched(true); }}>
+                        {SALE_CURRENCIES.map((c) => <option key={c} value={c}>{c} {CURRENCY_SYMBOL[c]}</option>)}
+                      </NativeSelect>
+                      <Input name="receivedAmount" aria-label="Amount received" type="number" step="0.01" min={0} inputMode="decimal" required value={amounts.received} onChange={setAmount("received")} placeholder={`0.00 ${rsym}`} className="text-right text-base font-semibold tabular-nums" />
+                    </div>
+                    {fe?.receivedAmount && <p className="text-xs text-destructive">{fe.receivedAmount[0]}</p>}
+                    <p className="text-xs text-muted-foreground">{expected != null ? `Expected ${formatMoney(expected, receivedCur)} at today's rates` : "\u00a0"}</p>
+                  </>
+                )}
+              </div>
+            </div>
 
-          <div className="flex justify-end">
-            <Button type="submit" disabled={saving || !!amountError}>{saving && <Loader2 className="size-4 animate-spin" />} {sale ? "Save changes" : "Add sale"}</Button>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label={receivedGiven ? `Tax / cut (${rsym}) — auto` : `Tax (${rsym})`} name="taxAmount" type="number" step="0.01" min={0} inputMode="decimal" value={taxValue}
+                onChange={(e) => { setTaxTyped(true); setAmount("tax")(e); }} placeholder="0" errors={fe?.taxAmount}
+                hint={receivedGiven ? "Expected − received; you can change it" : undefined} />
+              <Field label={`VAT (${rsym})`} name="vatAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.vat} onChange={setAmount("vat")} placeholder="0" errors={fe?.vatAmount} />
+              <Field label={`Platform fee (${rsym})`} name="feeAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.fee} onChange={setAmount("fee")} placeholder="0" errors={fe?.feeAmount} />
+              <input type="hidden" name="bankFeeAmount" value={amounts.bankFee} />
+            </div>
+          </section>
+
+          <details className="group rounded-lg border px-4 py-3" open={!!(sale?.reference || sale?.notes || sale?.deliveryDate)}>
+            <summary className="cursor-pointer text-sm font-medium text-muted-foreground group-open:mb-3">More details (optional) — dates, payment mode, account, reference, notes</summary>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label="Delivery date" name="deliveryDate" type="date" defaultValue={sale?.deliveryDate ?? ""} errors={fe?.deliveryDate} />
+              <Field label="Payment date" name="paymentDate" type="date" defaultValue={sale?.paymentDate ?? ""} errors={fe?.paymentDate} />
+              <Field label="Reference / txn ID" name="reference" maxLength={120} defaultValue={sale?.reference ?? ""} errors={fe?.reference} />
+              <OptionSelect label="Payment mode" name="paymentMode" options={options.paymentMode} value={text.paymentMode} onChange={setT("paymentMode")} placeholder="e.g. Upsell" />
+              <OptionSelect label="Account / channel" name="account" options={options.account} value={text.account} onChange={setT("account")} placeholder="e.g. Lloyds" />
+              <Field label="Phone" name="contactPhone" maxLength={40} value={text.contactPhone} onChange={(e) => setT("contactPhone")(e.target.value)} errors={fe?.contactPhone} />
+              <Field label="Email" name="contactEmail" type="email" maxLength={120} value={text.contactEmail} onChange={(e) => setT("contactEmail")(e.target.value)} errors={fe?.contactEmail} />
+              <Field label="Notes" name="notes" maxLength={500} defaultValue={sale?.notes ?? ""} errors={fe?.notes} className="sm:col-span-2" />
+            </div>
+          </details>
+
+          <div className="sticky bottom-0 -mx-6 grid gap-3 border-t bg-background/95 px-6 py-4 backdrop-blur sm:grid-cols-[1fr_auto] sm:items-center">
+            {amountError ? (
+              <p className="text-sm text-destructive">{amountError}</p>
+            ) : (
+              <dl className="grid grid-cols-4 gap-2 text-center text-xs">
+                <div><dt className="text-muted-foreground">Sent</dt><dd className="font-semibold tabular-nums">{amounts.gross ? formatMoney(n(amounts.gross), currency) : "—"}</dd></div>
+                <div><dt className="text-muted-foreground">Received</dt><dd className="font-semibold tabular-nums">{receivedAmt ? formatMoney(receivedAmt, receivedCur) : "—"}</dd></div>
+                <div><dt className="text-muted-foreground">Cut & fees</dt><dd className="font-semibold tabular-nums text-destructive">{deductions ? `−${formatMoney(deductions, receivedCur)}` : "—"}</dd></div>
+                <div className="rounded-md bg-primary/10 py-1"><dt className="text-muted-foreground">Net USD</dt><dd className="text-base font-bold tabular-nums">{preview ? formatUSD(preview.netUsd) : "—"}</dd></div>
+              </dl>
+            )}
+            <Button type="submit" size="lg" disabled={saving || !!amountError}>{saving && <Loader2 className="size-4 animate-spin" />} {sale ? "Save changes" : "Add sale"}</Button>
           </div>
         </form>
       </DialogContent>

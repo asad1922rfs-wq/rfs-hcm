@@ -2,16 +2,22 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowLeftRight } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SubmitButton } from "@/components/form";
 import { cn } from "@/lib/utils";
 import { saveRateBoardAction } from "../settings/invoicing/actions";
 
 type Board = { mode: "LIVE" | "MANUAL"; manual: { GBP: number | null; EUR: number | null }; live: { GBP: number; EUR: number; provider: string; fetchedAt: string } | null };
 
-/** USD / GBP / EUR rates at the top of the Sales page: Live or Manual. Every sale below is valued at these rates. */
-export function RateBoard({ board, canEdit }: { board: Board; canEdit: boolean }) {
+const ROWS = [
+  { c: "GBP", sym: "£", name: "British pound" },
+  { c: "EUR", sym: "€", name: "Euro" },
+] as const;
+
+/** The rates every sale on this page is valued at: Live (fetched) or Manual (typed), set by an admin. */
+export function RateBoard({ board, canEdit, className }: { board: Board; canEdit: boolean; className?: string }) {
   const router = useRouter();
   const [mode, setMode] = useState(board.mode);
   const [state, action] = useActionState(saveRateBoardAction, null);
@@ -21,40 +27,54 @@ export function RateBoard({ board, canEdit }: { board: Board; canEdit: boolean }
       router.refresh();
     } else if (state && !state.ok) toast.error(state.error);
   }, [state, router]);
-  const shown = (c: "GBP" | "EUR") => (board.mode === "MANUAL" ? board.manual[c] : board.live?.[c]) ?? null;
+  const inUse = (c: "GBP" | "EUR") => (mode === "MANUAL" ? board.manual[c] ?? board.live?.[c] : board.live?.[c] ?? board.manual[c]) ?? null;
+  const changed = mode !== board.mode;
 
   return (
-    <Card className="mb-6 py-4">
+    <Card className={className}>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base"><ArrowLeftRight className="size-4" /> Exchange rates</CardTitle>
+        <CardDescription>Every sale on this page is converted to USD at these rates.</CardDescription>
+      </CardHeader>
       <CardContent>
-        <form action={action} className="flex flex-wrap items-end gap-4">
-          <div>
-            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Exchange rates</div>
-            <div className="inline-flex rounded-md border p-0.5" role="radiogroup" aria-label="Rate source">
-              {(["LIVE", "MANUAL"] as const).map((m) => (
-                <label key={m} className={cn("cursor-pointer rounded px-3 py-1.5 text-sm font-medium", mode === m ? "bg-primary text-primary-foreground" : "text-muted-foreground", !canEdit && "cursor-default")}>
-                  <input type="radio" name="mode" value={m} checked={mode === m} disabled={!canEdit} onChange={() => setMode(m)} className="sr-only" />
-                  {m === "LIVE" ? "Live" : "Manual"}
-                </label>
-              ))}
-            </div>
+        <form action={action} className="grid gap-4">
+          <div className="grid grid-cols-2 rounded-lg bg-muted p-1" role="radiogroup" aria-label="Rate source">
+            {(["LIVE", "MANUAL"] as const).map((m) => (
+              <label key={m} className={cn("rounded-md py-1.5 text-center text-sm font-medium transition-colors", mode === m ? "bg-background shadow-sm" : "text-muted-foreground", canEdit ? "cursor-pointer" : "cursor-default")}>
+                <input type="radio" name="mode" value={m} checked={mode === m} disabled={!canEdit} onChange={() => setMode(m)} className="sr-only" />
+                {m === "LIVE" ? "Live" : "Manual"}
+              </label>
+            ))}
           </div>
-          <div className="rounded-md border px-3 py-1.5 text-sm"><span className="text-muted-foreground">USD</span> <span className="font-semibold tabular-nums">1.0000</span></div>
-          {(["GBP", "EUR"] as const).map((c) => (
-            <div key={c} className="grid gap-1">
-              <span className="text-xs text-muted-foreground">1 {c} = USD{board.live ? <> · live {board.live[c].toFixed(4)}</> : " · live unavailable"}</span>
-              {mode === "MANUAL" && canEdit ? (
-                <input name={c.toLowerCase()} type="number" step="0.0001" min="0" required defaultValue={board.manual[c] ?? board.live?.[c] ?? ""} className="h-9 w-32 rounded-md border bg-transparent px-3 text-sm tabular-nums" aria-label={`${c} rate`} />
-              ) : (
-                <>
-                  <span className="flex h-9 w-32 items-center rounded-md border bg-muted/40 px-3 text-sm font-semibold tabular-nums">{(mode === board.mode ? shown(c) : board.live?.[c])?.toFixed(4) ?? "—"}</span>
-                  {canEdit && <input type="hidden" name={c.toLowerCase()} value={board.manual[c] ?? ""} />}
-                </>
-              )}
+
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+              <span className="text-sm"><span className="font-semibold">$ USD</span> <span className="text-muted-foreground">base</span></span>
+              <span className="font-semibold tabular-nums">1.0000</span>
             </div>
-          ))}
-          {canEdit && <SubmitButton>Apply</SubmitButton>}
-          <p className="basis-full text-xs text-muted-foreground">
-            All sales and totals below (and the Excel export) are calculated at these rates. {board.live ? `Live rates from ${board.live.provider}.` : ""} Each sale still keeps the rate it was saved with.
+            {ROWS.map(({ c, sym, name }) => (
+              <div key={c} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                <div className="min-w-0">
+                  <div className="text-sm"><span className="font-semibold">{sym} {c}</span> <span className="text-muted-foreground">{name}</span></div>
+                  <div className="text-[11px] text-muted-foreground">{board.live ? `Live ${board.live[c].toFixed(4)}` : "Live rate unavailable"}</div>
+                </div>
+                {mode === "MANUAL" && canEdit ? (
+                  <input name={c.toLowerCase()} type="number" step="0.0001" min="0" required defaultValue={board.manual[c] ?? board.live?.[c] ?? ""}
+                    className="h-9 w-28 rounded-md border bg-transparent px-2 text-right text-base font-semibold tabular-nums" aria-label={`1 ${c} in USD`} />
+                ) : (
+                  <>
+                    <span className="text-base font-semibold tabular-nums">{inUse(c)?.toFixed(4) ?? "—"}</span>
+                    {canEdit && <input type="hidden" name={c.toLowerCase()} value={board.manual[c] ?? ""} />}
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {canEdit && <SubmitButton className="w-full">{changed ? `Use ${mode === "LIVE" ? "live" : "manual"} rates` : "Apply"}</SubmitButton>}
+          <p className="text-[11px] text-muted-foreground">
+            Now using: <span className="font-medium text-foreground">{board.mode === "LIVE" ? "live rates" : "manual rates"}</span>
+            {board.live ? ` · live source ${board.live.provider}` : ""}. Each sale also keeps the rate it was saved with.
           </p>
         </form>
       </CardContent>

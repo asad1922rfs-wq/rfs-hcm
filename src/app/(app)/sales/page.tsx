@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Clock3, Download, Globe2, Landmark, Lock, Store, TrendingUp } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock3, Download, Globe2, Lock, Store, TrendingUp } from "lucide-react";
 import { can, requirePagePermission } from "@/server/auth/session";
 import { listSales, lockedMonths, saleFormOptions, salesScope, salespeople, summarise, type SaleRow, type SalesTotals } from "@/server/services/sales-tracking";
 import {
-  CURRENCY_SYMBOL, formatMoney, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENTS, type SalesDepartment, type SaleStatus,
+  formatMoney, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENTS, type SalesDepartment, type SaleStatus,
 } from "@/core/sales/tracking";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -206,38 +206,18 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         </Card>
       </section>
 
-      {all.length > 0 && (
-        <section className="mb-6 grid gap-6 lg:grid-cols-3">
-          {scope === "all" && (
-            <Card className="lg:col-span-2">
-              <CardHeader>
-                <CardTitle className="text-base">By salesperson</CardTitle>
-                <CardDescription>Net USD received and in the pipeline for {periodLabel}.</CardDescription>
-              </CardHeader>
-              <CardContent><SalespersonChart data={s.byOwner.map((o) => ({ name: o.name, received: o.received.netUsd, pipeline: o.pipeline.netUsd }))} /></CardContent>
-            </Card>
-          )}
-          <Card className={scope === "all" ? undefined : "lg:col-span-3"}>
-            <CardHeader><CardTitle className="text-base">By billing currency</CardTitle></CardHeader>
-            <CardContent className={cn("grid gap-3", scope !== "all" && "sm:grid-cols-3")}>
-              {s.byCurrency.map((c) => (
-                <div key={c.currency} className="flex items-center justify-between rounded-md border px-3 py-2">
-                  <div>
-                    <div className="text-xs font-semibold uppercase text-muted-foreground">{c.currency} ({CURRENCY_SYMBOL[c.currency]}) · {c.count}</div>
-                    <div className="text-base font-semibold tabular-nums">{formatMoney(c.gross, c.currency)}</div>
-                  </div>
-                  <div className="text-right text-xs text-muted-foreground">net<div className="text-sm font-medium text-foreground tabular-nums">{formatUSD(c.netUsd)}</div></div>
-                </div>
-              ))}
-              <div className={cn("flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground", scope !== "all" && "sm:col-span-3")}>
-                <Landmark className="size-3.5" /> Tax {formatUSD(s.combined.taxUsd)} · VAT {formatUSD(s.combined.vatUsd)} · fees {formatUSD(s.combined.feeUsd + s.combined.bankFeeUsd)}
-              </div>
-            </CardContent>
+      <section className="mb-6 grid gap-6 lg:grid-cols-3">
+        {scope === "all" && all.length > 0 ? (
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle className="text-base">By salesperson</CardTitle>
+              <CardDescription>Net USD received and in the pipeline for {periodLabel}.</CardDescription>
+            </CardHeader>
+            <CardContent><SalespersonChart data={s.byOwner.map((o) => ({ name: o.name, received: o.received.netUsd, pipeline: o.pipeline.netUsd }))} /></CardContent>
           </Card>
-        </section>
-      )}
-
-      <RateBoard canEdit={isAdmin} board={{ mode: board.mode, manual: board.manual, live: board.live && { ...board.live, fetchedAt: board.live.fetchedAt.toISOString() } }} />
+        ) : null}
+        <RateBoard canEdit={isAdmin} board={{ mode: board.mode, manual: board.manual, live: board.live && { ...board.live, fetchedAt: board.live.fetchedAt.toISOString() } }} />
+      </section>
 
       <nav className="flex flex-wrap gap-1 border-b">
         {tab(undefined, "All", countFor())}
