@@ -385,48 +385,28 @@ const moneyFmt = (c: SaleCurrency) => `"${CURRENCY_SYMBOL[c]}"#,##0.00`;
 const fmtIso = (d: string | null) => (d ? formatDate(d0(d)) : "");
 
 const SALE_COLUMNS: Column[] = [
-  { header: "Date", key: "date", width: 12 },
-  { header: "Status", key: "status", width: 15 },
-  { header: "Salesperson", key: "owner", width: 18 },
+  { header: "ID", key: "milestone", width: 10 },
   { header: "Client", key: "client", width: 22 },
-  { header: "Phone", key: "phone", width: 16 },
-  { header: "Email", key: "email", width: 24 },
-  { header: "Project / Package", key: "project", width: 28 },
-  { header: "Website", key: "website", width: 22 },
-  { header: "Milestone", key: "milestone", width: 10 },
-  { header: "Platform", key: "platform", width: 12 },
-  { header: "Payment Mode", key: "mode", width: 12 },
-  { header: "Account / Channel", key: "account", width: 14 },
+  { header: "Work / Task", key: "project", width: 30 },
+  { header: "Delivery Date", key: "delivery", width: 13 },
   { header: "Currency", key: "currency", width: 9 },
-  { header: "Gross (Original)", key: "gross", width: 14 },
-  { header: "Tax (Original)", key: "tax", width: 12 },
-  { header: "VAT (Original)", key: "vat", width: 12 },
-  { header: "Platform Fee (Original)", key: "fee", width: 13 },
-  { header: "Bank / FX Fee (Original)", key: "bankFee", width: 13 },
-  { header: "Rate to USD", key: "rate", width: 11 },
-  { header: "Rate Source", key: "source", width: 10 },
-  { header: "Gross (USD)", key: "grossUsd", width: 13, numFmt: USD_FMT },
-  { header: "Tax (USD)", key: "taxUsd", width: 11, numFmt: USD_FMT },
-  { header: "VAT (USD)", key: "vatUsd", width: 11, numFmt: USD_FMT },
-  { header: "Platform Fee (USD)", key: "feeUsd", width: 12, numFmt: USD_FMT },
-  { header: "Bank / FX Fee (USD)", key: "bankFeeUsd", width: 12, numFmt: USD_FMT },
-  { header: "Net (USD)", key: "netUsd", width: 13, numFmt: USD_FMT },
-  { header: "Delivery Date", key: "delivery", width: 12 },
-  { header: "Payment Date", key: "paid", width: 12 },
-  { header: "Reference", key: "ref", width: 16 },
+  { header: "Agreed Amount", key: "gross", width: 14 },
+  { header: "Bank / Platform Fee", key: "fee", width: 14 },
+  { header: "Bank Deposit FX Fee Cut", key: "bankFee", width: 15 },
+  { header: "Tax / VAT", key: "vat", width: 12 },
+  { header: "Payout Amount", key: "payout", width: 14 },
+  { header: "Status", key: "status", width: 15 },
+  { header: "Amount (USD)", key: "netUsd", width: 14, numFmt: USD_FMT },
+  { header: "Salesperson", key: "owner", width: 18 },
   { header: "Notes", key: "notes", width: 30 },
-  { header: "Entered By", key: "by", width: 16 },
 ];
-const USD_KEYS = ["grossUsd", "taxUsd", "vatUsd", "feeUsd", "bankFeeUsd", "netUsd"] as const;
 
 function subtotal(ws: ExcelJS.Worksheet, label: string, rows: SaleRow[], fill: string) {
   const t = totalsOf(rows);
-  const values: Record<string, unknown> = { client: label };
-  for (const k of USD_KEYS) values[k] = t[k];
-  const row = ws.addRow(values);
+  const row = ws.addRow({ client: label, netUsd: t.netUsd });
   row.font = { bold: true };
   row.eachCell((c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } }));
-  for (const k of USD_KEYS) row.getCell(k).numFmt = USD_FMT;
+  row.getCell("netUsd").numFmt = USD_FMT;
 }
 
 function departmentSheet(wb: ExcelJS.Workbook, name: string, title: string, period: string, company: string, rows: SaleRow[]) {
@@ -434,16 +414,12 @@ function departmentSheet(wb: ExcelJS.Workbook, name: string, title: string, peri
   const ordered = [...rows].sort((a, b) => a.saleDate.localeCompare(b.saleDate) || a.createdAt.getTime() - b.createdAt.getTime());
   for (const r of ordered) {
     const row = ws.addRow({
-      date: fmtIso(r.saleDate), status: SALE_STATUS_LABEL[r.status], owner: r.ownerName ?? "", client: r.client, phone: r.contactPhone ?? "", email: r.contactEmail ?? "",
-      project: r.project ?? "", website: r.website ?? "", milestone: r.milestoneId ?? "", platform: r.platform ?? "", mode: r.paymentMode ?? "", account: r.account ?? "",
-      currency: r.currency, gross: r.gross, tax: r.tax, vat: r.vat, fee: r.fee, bankFee: r.bankFee, rate: r.rate,
-      source: r.fxSource === "MANUAL" ? "Manual" : r.fxSource === "BASE" ? "USD" : "Live",
-      grossUsd: r.grossUsd, taxUsd: r.taxUsd, vatUsd: r.vatUsd, feeUsd: r.feeUsd, bankFeeUsd: r.bankFeeUsd, netUsd: r.netUsd,
-      delivery: fmtIso(r.deliveryDate), paid: fmtIso(r.paymentDate), ref: r.reference ?? "", notes: r.notes ?? "", by: r.createdBy ?? "",
+      milestone: r.milestoneId ?? fmtIso(r.saleDate), client: r.client, project: [r.website, r.project].filter(Boolean).join(" · "),
+      delivery: fmtIso(r.deliveryDate ?? r.saleDate), currency: r.currency, gross: r.gross, fee: r.fee, bankFee: r.bankFee, vat: round2(r.tax + r.vat),
+      payout: round2(r.gross - r.fee - r.bankFee - r.tax - r.vat), status: SALE_STATUS_LABEL[r.status], netUsd: r.netUsd, owner: r.ownerName ?? "", notes: r.notes ?? "",
     });
-    for (const k of ["gross", "tax", "vat", "fee", "bankFee"]) row.getCell(k).numFmt = moneyFmt(r.currency);
-    row.getCell("rate").numFmt = "0.0000";
-    for (const k of USD_KEYS) row.getCell(k).numFmt = USD_FMT;
+    for (const k of ["gross", "fee", "bankFee", "vat", "payout"]) row.getCell(k).numFmt = moneyFmt(r.currency);
+    row.getCell("netUsd").numFmt = USD_FMT;
   }
   // Subtotals in USD only (original amounts mix currencies and cannot be added up).
   const n = (list: SaleRow[]) => `${list.length} ${list.length === 1 ? "entry" : "entries"}`;

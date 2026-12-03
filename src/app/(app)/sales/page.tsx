@@ -3,10 +3,9 @@ import { ChevronLeft, ChevronRight, Clock3, Download, Globe2, Landmark, Lock, St
 import { can, requirePagePermission } from "@/server/auth/session";
 import { listSales, lockedMonths, saleFormOptions, salesScope, salespeople, summarise, type SaleRow, type SalesTotals } from "@/server/services/sales-tracking";
 import {
-  CURRENCY_SYMBOL, formatMoney, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENT_LABEL, SALES_DEPARTMENTS, type SalesDepartment, type SaleStatus,
+  CURRENCY_SYMBOL, formatMoney, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENTS, type SalesDepartment, type SaleStatus,
 } from "@/core/sales/tracking";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, PageHeader, StatCard } from "@/components/common";
@@ -34,10 +33,6 @@ const shiftMonth = (ym: string, by: number) => {
 const monthLabel = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const pct = (a: number, b: number) => (b > 0 ? Math.round(((a - b) / b) * 100) : null);
 
-function DeptBadge({ d }: { d: SalesDepartment }) {
-  return <Badge variant="outline" className={cn("whitespace-nowrap", d === "FRONT" ? "border-amber-400/60 text-amber-700 dark:text-amber-400" : "border-teal-400/60 text-teal-700 dark:text-teal-400")}>{SALES_DEPARTMENT_LABEL[d]}</Badge>;
-}
-
 const STATUS_TONE: Record<SaleStatus, string> = {
   RECEIVED: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
   PENDING: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
@@ -50,8 +45,7 @@ function StatusBadge({ s }: { s: SaleStatus }) {
 function SubtotalRow({ label, t, span }: { label: string; t: SalesTotals; span: number }) {
   return (
     <TableRow>
-      <TableCell colSpan={span} className="font-medium">{label} <span className="text-xs font-normal text-muted-foreground">({t.count} {t.count === 1 ? "entry" : "entries"})</span></TableCell>
-      <TableCell className="hidden text-right tabular-nums md:table-cell">{formatUSD(t.grossUsd)}</TableCell>
+      <TableCell colSpan={span} className="text-right font-medium">{label} <span className="text-xs font-normal text-muted-foreground">({t.count} {t.count === 1 ? "entry" : "entries"})</span></TableCell>
       <TableCell className="text-right font-semibold tabular-nums">{formatUSD(t.netUsd)}</TableCell>
       <TableCell />
     </TableRow>
@@ -90,6 +84,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     rateBoard(),
   ]);
   const rows = all.filter((r) => (!dept || r.department === dept) && (!status || r.status === status));
+  const hasVat = rows.some((r) => r.tax + r.vat > 0);
+  const span = hasVat ? 11 : 10;
   const s = summarise(all, { from, to });
   const p = summarise(prev);
   const monthLocked = !custom && locks.has(month);
@@ -256,41 +252,47 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Client / project</TableHead>
-                <TableHead className="hidden sm:table-cell">Department</TableHead>
-                <TableHead className="hidden lg:table-cell">{scope === "all" ? "Salesperson" : "Channel"}</TableHead>
+                <TableHead>ID</TableHead>
+                <TableHead>Client</TableHead>
+                <TableHead className="hidden md:table-cell">Work / task</TableHead>
+                <TableHead className="hidden sm:table-cell">Delivery date</TableHead>
+                <TableHead>Currency</TableHead>
+                <TableHead className="text-right">Agreed amount</TableHead>
+                <TableHead className="hidden text-right lg:table-cell">Bank / platform fee</TableHead>
+                <TableHead className="hidden text-right lg:table-cell">Bank deposit FX fee cut</TableHead>
+                {hasVat && <TableHead className="hidden text-right lg:table-cell">Tax / VAT</TableHead>}
+                <TableHead className="text-right">Payout amount</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Gross</TableHead>
-                <TableHead className="hidden text-right md:table-cell">Gross (USD)</TableHead>
-                <TableHead className="text-right">Net (USD)</TableHead>
+                <TableHead className="text-right">Amount (USD)</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((r) => {
-                const deductions = r.tax + r.vat + r.fee + r.bankFee;
+                const payout = Math.round((r.gross - r.fee - r.bankFee - r.tax - r.vat) * 100) / 100;
                 const mine = isAdmin || r.ownerEmployeeId === actor.employeeId;
+                const m = (x: number) => formatMoney(x, r.currency);
                 return (
                   <TableRow key={r.id} className="align-top">
-                    <TableCell className="whitespace-nowrap">{formatDate(d0(r.saleDate))}</TableCell>
+                    <TableCell className="whitespace-nowrap font-medium">{r.milestoneId ?? formatDate(d0(r.saleDate)).slice(0, 6)}</TableCell>
                     <TableCell>
                       <div className="font-medium">{r.client}</div>
-                      <div className="text-xs text-muted-foreground">{[r.project, r.website, r.milestoneId, r.platform, r.paymentMode].filter(Boolean).join(" · ")}</div>
+                      {scope === "all" && r.ownerName && <div className="text-xs text-muted-foreground">{r.ownerName}</div>}
                     </TableCell>
-                    <TableCell className="hidden sm:table-cell"><DeptBadge d={r.department} /></TableCell>
-                    <TableCell className="hidden text-sm lg:table-cell">
-                      {scope === "all" ? (r.ownerName ?? <span className="text-muted-foreground">—</span>) : (r.account ?? "—")}
-                      {scope === "all" && r.account && <span className="block text-xs text-muted-foreground">{r.account}</span>}
+                    <TableCell className="hidden md:table-cell">
+                      {r.website ? <span className="underline">{r.website}</span> : null}
+                      {r.project && <div className={r.website ? "text-xs text-muted-foreground" : undefined}>{r.project}</div>}
+                      {!r.website && !r.project && "—"}
                     </TableCell>
+                    <TableCell className="hidden whitespace-nowrap sm:table-cell">{formatDate(d0(r.deliveryDate ?? r.saleDate))}</TableCell>
+                    <TableCell>{r.currency}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">{m(r.gross)}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.fee)}</TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.bankFee)}</TableCell>
+                    {hasVat && <TableCell className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{m(r.tax + r.vat)}</TableCell>}
+                    <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">{m(payout)}</TableCell>
                     <TableCell><StatusBadge s={r.status} /></TableCell>
-                    <TableCell className="whitespace-nowrap text-right tabular-nums">
-                      {formatMoney(r.gross, r.currency)}
-                      {deductions > 0 && <span className="block text-xs text-muted-foreground">−{formatMoney(deductions, r.currency)}</span>}
-                      {r.currency !== "USD" && <span className="block text-[11px] text-muted-foreground">@ {r.rate.toFixed(4)}</span>}
-                    </TableCell>
-                    <TableCell className="hidden text-right tabular-nums md:table-cell">{formatUSD(r.grossUsd)}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{formatUSD(r.netUsd)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">{formatUSD(r.netUsd)}</TableCell>
                     <TableCell className="whitespace-nowrap text-right">
                       {r.locked ? (
                         <Lock className="ml-auto size-3.5 text-muted-foreground" aria-label="Locked month" />
@@ -308,10 +310,10 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
               })}
             </TableBody>
             <TableFooter>
-              {(!dept || dept === "FRONT") && s.byDept.FRONT.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Front Sales — received" t={s.byDept.FRONT} span={6} />}
-              {(!dept || dept === "FREELANCE") && s.byDept.FREELANCE.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Freelance — received" t={s.byDept.FREELANCE} span={6} />}
-              {!dept && (!status || status === "RECEIVED") && <SubtotalRow label="Combined net revenue (received)" t={s.combined} span={6} />}
-              {!dept && status !== "RECEIVED" && s.pipeline.count > 0 && <SubtotalRow label="Pipeline — to be confirmed / ongoing" t={s.pipeline} span={6} />}
+              {(!dept || dept === "FRONT") && s.byDept.FRONT.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Front Sales — received" t={s.byDept.FRONT} span={span} />}
+              {(!dept || dept === "FREELANCE") && s.byDept.FREELANCE.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Freelance — received" t={s.byDept.FREELANCE} span={span} />}
+              {!dept && (!status || status === "RECEIVED") && <SubtotalRow label="Combined net revenue (received)" t={s.combined} span={span} />}
+              {!dept && status !== "RECEIVED" && s.pipeline.count > 0 && <SubtotalRow label="Pipeline — to be confirmed / ongoing" t={s.pipeline} span={span} />}
             </TableFooter>
           </Table>
         </Card>
