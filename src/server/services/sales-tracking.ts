@@ -5,7 +5,6 @@ import { db } from "@/server/db";
 import { recordAudit } from "@/server/audit";
 import { AppError, ForbiddenError, NotFoundError } from "@/server/errors";
 import { assertPermission, can, type Actor } from "@/server/auth/session";
-import { usdRate } from "@/server/services/fx";
 import { rateBoard } from "@/server/services/sales-rates";
 import { addSheet, companyName, newWorkbook, toFile, type Column, type ReportFile } from "@/server/services/reports";
 import {
@@ -163,22 +162,23 @@ function validate(input: SaleInput) {
   if (input.manualRate != null && !(input.manualRate > 0 && input.manualRate < 1000)) throw new AppError("The exchange rate must be more than 0.");
 }
 
-/** Rate snapshot for a save: manual override, else a fresh live rate (USD is always 1). */
+/** Rate snapshot for a save: the rate of the Exchange rates panel (live or manual), USD = 1. */
 async function rateFor(input: SaleInput) {
   if (input.currency === "USD") return { fxRate: 1, fxSource: "BASE", fxFetchedAt: null as Date | null };
-  if (input.manualRate != null) return { fxRate: input.manualRate, fxSource: "MANUAL", fxFetchedAt: null as Date | null };
-  const live = await usdRate(input.currency, { fresh: true });
-  return { fxRate: live.rate, fxSource: "LIVE", fxFetchedAt: live.fetchedAt };
+  const board = await rateBoard();
+  const rate = board.effective[input.currency];
+  if (!(rate > 0)) throw new AppError(`No ${input.currency} rate is set — set it in the Exchange rates panel first.`);
+  return { fxRate: rate, fxSource: board.mode, fxFetchedAt: board.mode === "LIVE" ? (board.live?.fetchedAt ?? null) : null };
 }
 
 const clean = (v: string | null | undefined, max: number) => (v?.trim() ? v.trim().slice(0, max) : null);
 
-/** Rate of the received currency: the sale's own rate when it is the same currency, USD = 1, else live. */
+/** Rate of the received currency, from the Exchange rates panel. */
 async function receivedRate(input: SaleInput, fx: { fxRate: number }) {
   const rc = input.receivedCurrency ?? input.currency;
   if (rc === input.currency) return fx.fxRate;
   if (rc === "USD") return 1;
-  return (await usdRate(rc)).rate;
+  return (await rateBoard()).effective[rc] || fx.fxRate;
 }
 
 function dataFor(input: SaleInput, owner: string | null, fx: { fxRate: number; fxSource: string; fxFetchedAt: Date | null }, recvRate: number) {
@@ -256,7 +256,7 @@ export async function updateSale(actor: Actor, id: string, input: SaleInput & { 
   await assertUnlocked(toDateOnlyString(before.saleDate));
   await assertUnlocked(input.saleDate);
   const owner = can(actor, "sales.manage", "all") ? await ownerFor(actor, input.ownerEmployeeId) : before.ownerEmployeeId;
-  const keep = before.currency === input.currency && input.manualRate == null && !input.refreshRate;
+  const keep = false;
   const fx = keep ? { fxRate: num(before.fxRate), fxSource: before.fxSource, fxFetchedAt: before.fxFetchedAt } : await rateFor(input);
   const after = await db.saleEntry.update({ where: { id }, data: { ...dataFor(input, owner, fx, await receivedRate(input, fx)), updatedById: actor.userId } });
   await recordAudit({ actor, action: "sale.update", entityType: "SaleEntry", entityId: id, before, after });

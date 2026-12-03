@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef, useState, useTransition } from "react";
-import { Loader2, Lock, LockOpen, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Loader2, Lock, LockOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ import {
   type SaleCurrency, type SalesDepartment, type SaleStatus,
 } from "@/core/sales/tracking";
 import { formatUSD } from "@/lib/format";
-import { deleteSaleAction, liveRateAction, lockSalesMonthAction, saveSaleAction } from "./actions";
+import { deleteSaleAction, lockSalesMonthAction, saveSaleAction } from "./actions";
 
 export type SaleFormValues = {
   id: string;
@@ -56,6 +56,8 @@ export type SaleFormOptions = {
   salespeople: { id: string; fullName: string; employeeCode: string }[];
   /** Pre-selected salesperson for new sales (the admin's own employee record, if any). */
   defaultOwnerId: string | null;
+  /** Rates from the Exchange rates panel (1 unit in USD). */
+  rates: Record<SaleCurrency, number>;
 };
 
 const n = (s: string) => (s.trim() === "" ? 0 : Number(s));
@@ -107,12 +109,6 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
     gross: sale ? String(sale.gross) : "", received: sale?.receivedSet ? String(sale.received) : "", tax: sale?.tax ? String(sale.tax) : "", vat: sale?.vat ? String(sale.vat) : "",
     fee: sale?.fee ? String(sale.fee) : "", bankFee: sale?.bankFee ? String(sale.bankFee) : "",
   });
-  const [override, setOverride] = useState(sale?.fxSource === "MANUAL");
-  const [manualRate, setManualRate] = useState(sale?.fxSource === "MANUAL" ? String(sale.rate) : "");
-  const [refresh, setRefresh] = useState(false);
-  const [live, setLive] = useState<{ currency: SaleCurrency; rate: number; provider: string } | { currency: SaleCurrency; error: string } | null>(null);
-  const [liveMap, setLiveMap] = useState<Partial<Record<SaleCurrency, number>>>({});
-  const [loadingRate, startRate] = useTransition();
 
   useEffect(() => {
     if (state?.ok) {
@@ -121,31 +117,12 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
     }
   }, [state]);
 
-  const fetchRate = (c: SaleCurrency) => {
-    if (c === "USD") return;
-    startRate(async () => {
-      const r = await liveRateAction(c);
-      setLive(r.ok && r.data ? { currency: c, rate: r.data.rate, provider: r.data.provider } : { currency: c, error: r.ok ? "No rate" : r.error });
-      if (r.ok && r.data) setLiveMap((m) => ({ ...m, [c]: r.data!.rate }));
-    });
-  };
-  const keepsSavedRate = !!sale && sale.currency === currency && !refresh && !override;
-  useEffect(() => {
-    if (open && currency !== "USD" && !keepsSavedRate && !override && live?.currency !== currency) fetchRate(currency);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, currency, keepsSavedRate, override]);
 
-  const liveRate = live && "rate" in live && live.currency === currency ? live.rate : null;
-  const rate = currency === "USD" ? 1 : override ? n(manualRate) : keepsSavedRate ? sale!.rate : liveRate;
+  const rate = options.rates[currency] || null;
   // What arrived: by default the same currency and amount the client sent.
   const receivedCur = rcurTouched ? rcur : currency;
   const receivedAmt = amounts.received.trim() ? n(amounts.received) : receivedCur === currency ? n(amounts.gross) : 0;
-  useEffect(() => {
-    if (open && receivedCur !== "USD" && receivedCur !== currency && liveMap[receivedCur] == null) {
-      liveRateAction(receivedCur).then((r) => r.ok && r.data && setLiveMap((m) => ({ ...m, [receivedCur]: r.data!.rate })));
-    }
-  }, [open, receivedCur, currency, liveMap]);
-  const recvRate = receivedCur === currency ? rate : receivedCur === "USD" ? 1 : (liveMap[receivedCur] ?? null);
+  const recvRate = options.rates[receivedCur] || null;
   // A separate received amount is already net of what was cut: Tax = expected (sent, in the received currency) − received.
   const receivedGiven = !!amounts.received.trim() || receivedCur !== currency;
   const expected = rate && recvRate ? Math.round(((n(amounts.gross) * rate) / recvRate) * 100) / 100 : null;
@@ -238,23 +215,15 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
           <section className="grid gap-4 rounded-lg border p-4 sm:grid-cols-3">
             <h3 className="text-base font-semibold sm:col-span-3">Client sent</h3>
             <Field label="Currency" name="currency" required errors={fe?.currency}>
-              <NativeSelect id="f-currency" name="currency" value={currency} onChange={(e) => { setCurrency(e.target.value as SaleCurrency); setRefresh(false); }}>
+              <NativeSelect id="f-currency" name="currency" value={currency} onChange={(e) => { setCurrency(e.target.value as SaleCurrency); }}>
                 {SALE_CURRENCIES.map((c) => <option key={c} value={c}>{c} ({CURRENCY_SYMBOL[c]})</option>)}
               </NativeSelect>
             </Field>
             <Field label={`Amount (${sym})`} name="grossAmount" type="number" step="0.01" min={0} inputMode="decimal" required value={amounts.gross} onChange={setAmount("gross")} errors={fe?.grossAmount} />
             <div className="grid gap-1.5">
               <span className="text-sm font-medium">Rate to USD</span>
-              <div className="flex h-9 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm tabular-nums">
-                {currency === "USD" ? "1.0000 (USD)" : override ? "Manual" : keepsSavedRate ? `${sale!.rate.toFixed(4)} (saved)` : loadingRate ? <Loader2 className="size-4 animate-spin" /> : liveRate ? `${liveRate.toFixed(4)} · live` : "—"}
-                {currency !== "USD" && !override && (
-                  <button type="button" className="ml-auto text-muted-foreground hover:text-foreground" aria-label="Fetch the live rate again" onClick={() => fetchRate(currency)}>
-                    <RefreshCw className="size-3.5" />
-                  </button>
-                )}
-              </div>
-              {currency !== "USD" && !override && live && "error" in live && live.currency === currency && <p className="text-xs text-destructive">{live.error}</p>}
-              {currency !== "USD" && !override && liveRate && !keepsSavedRate && live && "provider" in live && <p className="text-xs text-muted-foreground">1 {currency} = {liveRate.toFixed(4)} USD · {live.provider}</p>}
+              <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm tabular-nums">{rate ? rate.toFixed(4) : "—"}</div>
+              <p className="text-xs text-muted-foreground">From the Exchange rates panel on the Sales page</p>
             </div>
             <h3 className="mt-2 border-t pt-4 text-base font-semibold sm:col-span-3">Received payment</h3>
             <Field label="Received currency" name="receivedCurrency" required>
@@ -271,21 +240,6 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
             <div />
             <Field label={`Platform / freelancer fee (${rsym})`} name="feeAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.fee} onChange={setAmount("fee")} placeholder="0" errors={fe?.feeAmount} />
             <input type="hidden" name="bankFeeAmount" value={amounts.bankFee} />
-            {currency !== "USD" && (
-              <div className="grid content-start gap-2 text-sm">
-                <label className="flex items-center gap-2">
-                  <input type="checkbox" name="overrideRate" checked={override} onChange={(e) => setOverride(e.target.checked)} className="size-4" />
-                  Enter rate manually
-                </label>
-                {override && <Input aria-label={`1 ${currency} = ? USD`} name="manualRate" type="number" step="0.000001" min={0} inputMode="decimal" required value={manualRate} onChange={(e) => setManualRate(e.target.value)} placeholder={`1 ${currency} = ? USD`} />}
-                {sale && sale.currency === currency && !override && (
-                  <label className="flex items-center gap-2 text-muted-foreground">
-                    <input type="checkbox" name="refreshRate" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} className="size-4" />
-                    Use today&apos;s live rate
-                  </label>
-                )}
-              </div>
-            )}
           </section>
 
           <section className="grid gap-4 sm:grid-cols-3">

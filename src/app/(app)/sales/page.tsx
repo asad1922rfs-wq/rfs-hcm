@@ -89,7 +89,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const s = summarise(all, { from, to });
   const p = summarise(prev);
   const monthLocked = !custom && locks.has(month);
-  const options: SaleFormOptions | null = opts && { ...opts, salespeople: people, defaultOwnerId: actor.employeeId };
+  const options: SaleFormOptions | null = opts && { ...opts, salespeople: people, defaultOwnerId: actor.employeeId, rates: board.effective };
   const exportHref = `/api/v1/reports/sales?from=${from}&to=${to}`;
 
   const q = (extra: Record<string, string | undefined>) => {
