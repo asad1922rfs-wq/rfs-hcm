@@ -16,7 +16,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
   const actor = await requirePagePermission("invoice.manage", "self");
   const sp = await searchParams;
   const deal = sp.deal && can(actor, "crm.deal.read", "self") ? await getDeal(actor, sp.deal).catch(() => null) : null;
-  const [clients, people, settings, companies] = await Promise.all([clientOptions(), invoiceSalespeople(), invoiceSettings(), companyOptions()]);
+  const [clients, people, settings, companies] = await Promise.all([clientOptions(actor), invoiceSalespeople(), invoiceSettings(), companyOptions()]);
   const co = companies[0];
   const today = toDateOnlyString(todayInPKT());
   const client = clients.find((c) => c.id === (deal?.clientId ?? sp.client));

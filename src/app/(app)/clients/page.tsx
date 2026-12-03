@@ -11,8 +11,8 @@ import { ClientFormDialog } from "../invoices/invoice-client";
 export const metadata = { title: "Clients" };
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ q?: string; archived?: string }> }) {
-  const actor = await requirePagePermission("client.read", "all");
-  const canManage = can(actor, "client.manage", "all");
+  const actor = await requirePagePermission("client.read", "self");
+  const canManage = can(actor, "client.manage", "self");
   const sp = await searchParams;
   const q = sp.q?.trim().slice(0, 80) || undefined;
   const archived = sp.archived === "1";

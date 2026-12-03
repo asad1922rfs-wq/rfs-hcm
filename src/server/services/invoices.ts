@@ -100,6 +100,17 @@ export async function saveInvoiceSettings(actor: Actor, input: SettingsInput) {
 
 // ───────────── Clients ─────────────
 
+/** Sales staff ("self") see and manage only their own clients (salesperson on the client, or created by them). */
+export function clientScope(actor: Actor): Prisma.ClientWhereInput {
+  if (can(actor, "client.read", "all")) return {};
+  return { OR: [{ ownerEmployeeId: actor.employeeId ?? "-" }, { createdById: actor.userId }] };
+}
+
+async function assertClientAccess(actor: Actor, id: string) {
+  if (can(actor, "client.manage", "all") || can(actor, "client.read", "all")) return;
+  if (!(await db.client.count({ where: { AND: [{ id }, clientScope(actor)] } }))) throw new NotFoundError("Client not found.");
+}
+
 export type ClientInput = {
   name: string; contactName?: string | null; email?: string | null; phone?: string | null; address?: string | null; country?: string | null;
   taxNumber?: string | null; currency: SaleCurrency; paymentTermsDays: number; department: SalesDepartment; ownerEmployeeId?: string | null; notes?: string | null;
@@ -116,7 +127,12 @@ function clientData(input: ClientInput) {
 }
 
 export async function saveClient(actor: Actor, id: string | null, input: ClientInput) {
-  assertPermission(actor, "client.manage", "all");
+  assertPermission(actor, "client.manage", "self");
+  if (!can(actor, "client.manage", "all")) {
+    if (!actor.employeeId) throw new AppError("Your login is not linked to an employee.");
+    input = { ...input, ownerEmployeeId: actor.employeeId };
+    if (id) await assertClientAccess(actor, id);
+  }
   const data = clientData(input);
   // Duplicate guard: same name, or same email, among active clients.
   const dup = await db.client.findFirst({
@@ -132,15 +148,16 @@ export async function saveClient(actor: Actor, id: string | null, input: ClientI
 }
 
 export async function setClientArchived(actor: Actor, id: string, archived: boolean) {
-  assertPermission(actor, "client.manage", "all");
+  assertPermission(actor, "client.manage", "self");
+  await assertClientAccess(actor, id);
   await db.client.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
   await recordAudit({ actor, action: archived ? "client.archive" : "client.restore", entityType: "Client", entityId: id });
 }
 
 export async function listClients(actor: Actor, opts: { q?: string; archived?: boolean } = {}) {
-  assertPermission(actor, "client.read", "all");
+  assertPermission(actor, "client.read", "self");
   const clients = await db.client.findMany({
-    where: { archivedAt: opts.archived ? { not: null } : null, ...(opts.q ? { OR: [{ name: { contains: opts.q } }, { contactName: { contains: opts.q } }, { email: { contains: opts.q } }] } : {}) },
+    where: { ...clientScope(actor), archivedAt: opts.archived ? { not: null } : null, ...(opts.q ? { OR: [{ name: { contains: opts.q } }, { contactName: { contains: opts.q } }, { email: { contains: opts.q } }] } : {}) },
     include: { owner: { select: { fullName: true } }, invoices: { where: { status: { in: ["ISSUED", "PARTIALLY_PAID", "PAID"] } }, select: { currency: true, total: true, amountPaid: true } } },
     orderBy: { name: "asc" },
   });
@@ -157,15 +174,15 @@ export async function listClients(actor: Actor, opts: { q?: string; archived?: b
 }
 
 export async function getClient(actor: Actor, id: string) {
-  assertPermission(actor, "client.read", "all");
-  const c = await db.client.findUnique({ where: { id }, include: { owner: { select: { fullName: true } } } });
+  assertPermission(actor, "client.read", "self");
+  const c = await db.client.findFirst({ where: { AND: [{ id }, clientScope(actor)] }, include: { owner: { select: { fullName: true } } } });
   if (!c) throw new NotFoundError("Client not found.");
   return c;
 }
 
-export async function clientOptions() {
+export async function clientOptions(actor?: Actor) {
   return db.client.findMany({
-    where: { archivedAt: null },
+    where: { archivedAt: null, ...(actor ? clientScope(actor) : {}) },
     select: { id: true, name: true, currency: true, paymentTermsDays: true, department: true, ownerEmployeeId: true },
     orderBy: { name: "asc" },
   });
@@ -241,8 +258,8 @@ export async function saveDraft(actor: Actor, id: string | null, input: DraftInp
     if (id) await assertInvoiceAccess(actor, id);
   }
   const lines = validateDraft(input);
-  const client = await db.client.findUnique({ where: { id: input.clientId }, select: { id: true } });
-  if (!client) throw new AppError("Choose the client.");
+  const client = await db.client.findFirst({ where: { AND: [{ id: input.clientId }, clientScope(actor)] }, select: { id: true } });
+  if (!client) throw new AppError("Choose one of your clients.");
   const totals = invoiceTotals(lines);
   const cb = await companyAndBank(input);
   const data = {

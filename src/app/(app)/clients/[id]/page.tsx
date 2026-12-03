@@ -18,9 +18,9 @@ export const metadata = { title: "Client" };
 const d0 = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
 export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
-  const actor = await requirePagePermission("client.read", "all");
+  const actor = await requirePagePermission("client.read", "self");
   const c = await getClient(actor, (await params).id);
-  const canManage = can(actor, "client.manage", "all");
+  const canManage = can(actor, "client.manage", "self");
   const canInvoice = can(actor, "invoice.manage", "self");
   const canSeeInvoices = can(actor, "invoice.read", "self");
   const [invoices, people] = await Promise.all([canSeeInvoices ? listInvoices(actor, { clientId: c.id }) : [], canManage ? invoiceSalespeople() : []]);

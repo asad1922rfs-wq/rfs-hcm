@@ -9,7 +9,7 @@ import { hasScope, resolveScope, type Permission, type Scope } from "./permissio
 import { asStringArray } from "@/server/json-fields";
 
 /** Extra grants for an employee ticked as "Sales employee" on their profile. */
-const SALES_STAFF_GRANTS = ["sales.read:self", "sales.manage:self", "crm.lead.read:self", "crm.lead.manage:self", "crm.deal.read:self", "crm.deal.manage:self", "client.read:all", "client.manage:all", "invoice.read:self", "invoice.manage:self"];
+const SALES_STAFF_GRANTS = ["sales.read:self", "sales.manage:self", "crm.lead.read:self", "crm.lead.manage:self", "crm.deal.read:self", "crm.deal.manage:self", "client.read:self", "client.manage:self", "invoice.read:self", "invoice.manage:self"];
 
 export const SESSION_COOKIE = "rfs_session";
 /** Absolute session lifetime. */

@@ -35,7 +35,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const name = (id: string | null) => (id ? (inv.userNames[id] ?? "—") : "—");
 
   const isDraft = inv.status === "DRAFT";
-  const [clients, people, settings, companies] = isDraft && canManage ? await Promise.all([clientOptions(), invoiceSalespeople(), invoiceSettings(), companyOptions()]) : [[], [], null, []];
+  const [clients, people, settings, companies] = isDraft && canManage ? await Promise.all([clientOptions(actor), invoiceSalespeople(), invoiceSettings(), companyOptions()]) : [[], [], null, []];
   const co = companies.find((c) => c.id === inv.companyId) ?? companies[0];
 
   return (
