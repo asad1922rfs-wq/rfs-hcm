@@ -155,7 +155,8 @@ function validate(input: SaleInput) {
   if (!input.client.trim()) throw new AppError("Enter the client name.");
   if (!(input.grossAmount > 0)) throw new AppError("Enter the amount the client sent.");
   if (input.receivedCurrency && input.receivedCurrency !== input.currency && !(input.receivedAmount! > 0)) throw new AppError(`Enter the amount received in ${input.receivedCurrency}.`);
-  const amounts = { gross: input.receivedAmount ?? input.grossAmount, tax: input.taxAmount, vat: input.vatAmount, fee: input.feeAmount, bankFee: input.bankFeeAmount };
+  // A separate received amount is already after the cut, so its tax is shown but not deducted again.
+  const amounts = { gross: input.receivedAmount ?? input.grossAmount, tax: input.receivedAmount != null ? 0 : input.taxAmount, vat: input.vatAmount, fee: input.feeAmount, bankFee: input.bankFeeAmount };
   if (Object.values(amounts).some((v) => !Number.isFinite(v) || v > MAX_SALE_AMOUNT)) throw new AppError("Check the amounts.");
   const err = saleAmountError(amounts);
   if (err) throw new AppError(err);
@@ -182,7 +183,7 @@ async function receivedRate(input: SaleInput, fx: { fxRate: number }) {
 
 function dataFor(input: SaleInput, owner: string | null, fx: { fxRate: number; fxSource: string; fxFetchedAt: Date | null }, recvRate: number) {
   const differs = !!input.receivedCurrency && (input.receivedCurrency !== input.currency || (input.receivedAmount != null && input.receivedAmount !== input.grossAmount));
-  const { netUsd } = saleUsd({ gross: input.receivedAmount ?? input.grossAmount, tax: input.taxAmount, vat: input.vatAmount, fee: input.feeAmount, bankFee: input.bankFeeAmount, rate: recvRate });
+  const { netUsd } = saleUsd({ gross: input.receivedAmount ?? input.grossAmount, tax: differs ? 0 : input.taxAmount, vat: input.vatAmount, fee: input.feeAmount, bankFee: input.bankFeeAmount, rate: recvRate });
   return {
     saleDate: d0(input.saleDate),
     department: input.department,
@@ -302,14 +303,15 @@ export async function listSales(actor: Actor, range: Range): Promise<SaleRow[]> 
     const received = r.receivedAmount == null ? num(r.grossAmount) : num(r.receivedAmount);
     const recvRate = receivedCurrency === r.currency ? rate : board.effective[receivedCurrency] || 1;
     const amounts = { gross: num(r.grossAmount), tax: num(r.taxAmount), vat: num(r.vatAmount), fee: num(r.feeAmount), bankFee: num(r.bankFeeAmount), rate };
-    const usd = saleUsd({ ...amounts, gross: received, rate: recvRate });
+    const receivedSet = r.receivedAmount != null || r.receivedCurrency != null;
+    const usd = saleUsd({ ...amounts, tax: receivedSet ? 0 : amounts.tax, gross: received, rate: recvRate });
     const saleDate = toDateOnlyString(r.saleDate);
     return {
       id: r.id, saleDate, department: r.department, status: r.status, ownerEmployeeId: r.ownerEmployeeId, ownerName: r.owner?.fullName ?? null,
       client: r.client, contactPhone: r.contactPhone, contactEmail: r.contactEmail, project: r.project, website: r.website, milestoneId: r.milestoneId,
       platform: r.platform, paymentMode: r.paymentMode, account: r.account, currency: r.currency,
       ...amounts, savedRate: num(r.fxRate), fxSource: r.fxSource, fxFetchedAt: r.fxFetchedAt, ...usd, grossUsd: round2(amounts.gross * rate),
-      receivedCurrency, received, receivedSet: r.receivedAmount != null || r.receivedCurrency != null,
+      receivedCurrency, received, receivedSet,
       deliveryDate: iso(r.deliveryDate), paymentDate: iso(r.paymentDate), reference: r.reference, notes: r.notes,
       createdBy: name.get(r.createdById) ?? null, createdAt: r.createdAt, locked: locks.has(saleDate.slice(0, 7)),
     };
@@ -444,7 +446,7 @@ function departmentSheet(wb: ExcelJS.Workbook, name: string, title: string, peri
     const row = ws.addRow({
       milestone: r.milestoneId ?? fmtIso(r.saleDate), client: r.client, project: [r.website, r.project].filter(Boolean).join(" · "),
       delivery: fmtIso(r.deliveryDate ?? r.saleDate), currency: r.currency, gross: r.gross, rcur: r.receivedCurrency, received: r.received, fee: round2(r.fee + r.bankFee), vat: round2(r.tax + r.vat),
-      payout: round2(r.received - r.fee - r.bankFee - r.tax - r.vat), status: SALE_STATUS_LABEL[r.status], netUsd: r.netUsd, owner: r.ownerName ?? "", notes: r.notes ?? "",
+      payout: round2(r.received - r.fee - r.bankFee - r.vat - (r.receivedSet ? 0 : r.tax)), status: SALE_STATUS_LABEL[r.status], netUsd: r.netUsd, owner: r.ownerName ?? "", notes: r.notes ?? "",
     });
     row.getCell("gross").numFmt = moneyFmt(r.currency);
     for (const k of ["received", "fee", "vat", "payout"]) row.getCell(k).numFmt = moneyFmt(r.receivedCurrency);

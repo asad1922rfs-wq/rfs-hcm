@@ -146,7 +146,13 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
     }
   }, [open, receivedCur, currency, liveMap]);
   const recvRate = receivedCur === currency ? rate : receivedCur === "USD" ? 1 : (liveMap[receivedCur] ?? null);
-  const values = { gross: receivedAmt, tax: n(amounts.tax), vat: n(amounts.vat), fee: n(amounts.fee), bankFee: n(amounts.bankFee) };
+  // A separate received amount is already net of what was cut: Tax = expected (sent, in the received currency) − received.
+  const receivedGiven = !!amounts.received.trim() || receivedCur !== currency;
+  const expected = rate && recvRate ? Math.round(((n(amounts.gross) * rate) / recvRate) * 100) / 100 : null;
+  const autoTax = receivedGiven && expected != null && receivedAmt > 0 ? Math.max(0, Math.round((expected - receivedAmt) * 100) / 100) : null;
+  const [taxTyped, setTaxTyped] = useState(false);
+  const taxValue = receivedGiven && !taxTyped && autoTax != null ? String(autoTax) : amounts.tax;
+  const values = { gross: receivedAmt, tax: receivedGiven ? 0 : n(amounts.tax), vat: n(amounts.vat), fee: n(amounts.fee), bankFee: n(amounts.bankFee) };
   const amountError = amounts.gross && receivedAmt ? saleAmountError(values) : null;
   const preview = recvRate && recvRate > 0 && !amountError && values.gross > 0 ? saleUsd({ ...values, rate: recvRate }) : null;
   const sym = CURRENCY_SYMBOL[currency];
@@ -258,7 +264,9 @@ export function SaleFormDialog({ sale, today, options, trigger }: { sale?: SaleF
             </Field>
             <Field label={`Received amount (${rsym})`} name="receivedAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.received} onChange={setAmount("received")} placeholder={receivedCur === currency ? (amounts.gross || "Same as sent") : "Required"} required={receivedCur !== currency} errors={fe?.receivedAmount} hint={receivedCur === currency ? "Leave empty if the full amount arrived" : undefined} />
             <div />
-            <Field label={`Tax (${rsym})`} name="taxAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.tax} onChange={setAmount("tax")} placeholder="0" errors={fe?.taxAmount} />
+            <Field label={receivedGiven ? `Tax / cut (${rsym}) · auto` : `Tax (${rsym})`} name="taxAmount" type="number" step="0.01" min={0} inputMode="decimal" value={taxValue}
+              onChange={(e) => { setTaxTyped(true); setAmount("tax")(e); }} placeholder="0" errors={fe?.taxAmount}
+              hint={receivedGiven && expected != null ? `Expected ${formatMoney(expected, receivedCur)} − received ${formatMoney(receivedAmt, receivedCur)}` : undefined} />
             <Field label={`VAT (${rsym})`} name="vatAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.vat} onChange={setAmount("vat")} placeholder="0" errors={fe?.vatAmount} />
             <div />
             <Field label={`Platform / freelancer fee (${rsym})`} name="feeAmount" type="number" step="0.01" min={0} inputMode="decimal" value={amounts.fee} onChange={setAmount("fee")} placeholder="0" errors={fe?.feeAmount} />

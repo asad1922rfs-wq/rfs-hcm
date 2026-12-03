@@ -269,7 +269,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
             </TableHeader>
             <TableBody>
               {rows.map((r) => {
-                const payout = Math.round((r.received - r.fee - r.bankFee - r.tax - r.vat) * 100) / 100;
+                const payout = Math.round((r.received - r.fee - r.bankFee - r.vat - (r.receivedSet ? 0 : r.tax)) * 100) / 100;
                 const mine = isAdmin || r.ownerEmployeeId === actor.employeeId;
                 const m = (x: number) => formatMoney(x, r.receivedCurrency);
                 return (
