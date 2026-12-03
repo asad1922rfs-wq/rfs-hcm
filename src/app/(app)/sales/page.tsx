@@ -259,7 +259,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                 <TableHead>Currency</TableHead>
                 <TableHead className="text-right">Agreed amount</TableHead>
                 <TableHead className="hidden text-right lg:table-cell">Bank / platform fee</TableHead>
-                <TableHead className="hidden text-right lg:table-cell">Bank deposit FX fee cut</TableHead>
+                <TableHead className="hidden text-right lg:table-cell">Bank deposit fee cut</TableHead>
                 {hasVat && <TableHead className="hidden text-right lg:table-cell">Tax / VAT</TableHead>}
                 <TableHead className="text-right">Payout amount</TableHead>
                 <TableHead>Status</TableHead>

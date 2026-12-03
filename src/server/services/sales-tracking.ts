@@ -392,7 +392,7 @@ const SALE_COLUMNS: Column[] = [
   { header: "Currency", key: "currency", width: 9 },
   { header: "Agreed Amount", key: "gross", width: 14 },
   { header: "Bank / Platform Fee", key: "fee", width: 14 },
-  { header: "Bank Deposit FX Fee Cut", key: "bankFee", width: 15 },
+  { header: "Bank Deposit Fee Cut", key: "bankFee", width: 15 },
   { header: "Tax / VAT", key: "vat", width: 12 },
   { header: "Payout Amount", key: "payout", width: 14 },
   { header: "Status", key: "status", width: 15 },
