@@ -32,8 +32,8 @@ const perCurrency = (by: Record<SaleCurrency, number>) => {
 };
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string }> }) {
-  const actor = await requirePagePermission("invoice.read", "all");
-  const canManage = can(actor, "invoice.manage", "all");
+  const actor = await requirePagePermission("invoice.read", "self");
+  const canManage = can(actor, "invoice.manage", "self");
   const sp = await searchParams;
   const view = (VIEWS.find((v) => v.key === sp.view)?.key ?? "all") as NonNullable<InvoiceListFilter["view"]>;
   const q = sp.q?.trim().slice(0, 80) || undefined;

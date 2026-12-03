@@ -13,7 +13,7 @@ import { InvoiceEditor } from "../invoice-client";
 export const metadata = { title: "New invoice" };
 
 export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ client?: string; deal?: string }> }) {
-  const actor = await requirePagePermission("invoice.manage", "all");
+  const actor = await requirePagePermission("invoice.manage", "self");
   const sp = await searchParams;
   const deal = sp.deal && can(actor, "crm.deal.read", "self") ? await getDeal(actor, sp.deal).catch(() => null) : null;
   const [clients, people, settings, companies] = await Promise.all([clientOptions(), invoiceSalespeople(), invoiceSettings(), companyOptions()]);

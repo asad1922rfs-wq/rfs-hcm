@@ -49,7 +49,7 @@ const SECTIONS: { title: string; app?: NavApp; items: Rule[] }[] = [
     app: "sales",
     items: [
       { href: "/sales", label: "Sales tracking", icon: "sales", permission: "sales.read", scope: "self" },
-      { href: "/invoices", label: "Invoices", icon: "invoices", permission: "invoice.read", scope: "all" },
+      { href: "/invoices", label: "Invoices", icon: "invoices", permission: "invoice.read", scope: "self" },
       { href: "/clients", label: "Clients", icon: "clients", permission: "client.read", scope: "all" },
       { href: "/settings/invoicing", label: "Invoice settings", icon: "company", permission: "invoice.settings", scope: "all" },
     ],

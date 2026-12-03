@@ -4,7 +4,7 @@ import { db } from "@/server/db";
 import { recordAudit } from "@/server/audit";
 import { decryptField, encryptField } from "@/server/crypto";
 import { AppError, NotFoundError } from "@/server/errors";
-import { assertPermission, type Actor } from "@/server/auth/session";
+import { assertPermission, can, type Actor } from "@/server/auth/session";
 import { usdRate } from "@/server/services/fx";
 import { bankDetails, defaultCompany } from "@/server/services/invoice-companies";
 import { isSalesMonthLocked } from "@/server/services/sales-tracking";
@@ -173,6 +173,18 @@ export async function clientOptions() {
 
 // ───────────── Invoices ─────────────
 
+/** Sales staff ("self") see and manage only invoices where they are the salesperson (or that they created). */
+export function invoiceScope(actor: Actor): Prisma.InvoiceWhereInput {
+  if (can(actor, "invoice.read", "all")) return {};
+  return { OR: [{ salespersonId: actor.employeeId ?? "-" }, { createdById: actor.userId }] };
+}
+
+async function assertInvoiceAccess(actor: Actor, id: string) {
+  if (can(actor, "invoice.manage", "all")) return;
+  const found = await db.invoice.count({ where: { AND: [{ id }, invoiceScope(actor)] } });
+  if (!found) throw new NotFoundError("Invoice not found.");
+}
+
 export type LineInput = { title: string; description?: string | null; quantity: number; unitPrice: number; taxRate: number };
 export type DraftInput = {
   clientId: string; currency: SaleCurrency; issueDate: string; dueDate: string; department: SalesDepartment;
@@ -222,7 +234,12 @@ function linesData(lines: LineInput[]) {
 
 /** Create (id null) or update a draft. Issued invoices cannot be edited. */
 export async function saveDraft(actor: Actor, id: string | null, input: DraftInput) {
-  assertPermission(actor, "invoice.manage", "all");
+  assertPermission(actor, "invoice.manage", "self");
+  if (!can(actor, "invoice.manage", "all")) {
+    if (!actor.employeeId) throw new AppError("Your login is not linked to an employee.");
+    input = { ...input, salespersonId: actor.employeeId };
+    if (id) await assertInvoiceAccess(actor, id);
+  }
   const lines = validateDraft(input);
   const client = await db.client.findUnique({ where: { id: input.clientId }, select: { id: true } });
   if (!client) throw new AppError("Choose the client.");
@@ -252,7 +269,8 @@ export async function saveDraft(actor: Actor, id: string | null, input: DraftInp
 }
 
 export async function deleteDraft(actor: Actor, id: string) {
-  assertPermission(actor, "invoice.manage", "all");
+  assertPermission(actor, "invoice.manage", "self");
+  await assertInvoiceAccess(actor, id);
   const before = await db.invoice.findUnique({ where: { id }, include: { lines: true } });
   if (!before) throw new NotFoundError("Invoice not found.");
   if (before.status !== "DRAFT") throw new AppError("Issued invoices cannot be deleted; cancel them instead.");
@@ -294,7 +312,8 @@ async function issuerFor(inv: { companyId: string | null; bankId: string | null;
 
 /** Issue a draft: next number (row-locked, never reused), freeze issuer / client / bank details. */
 export async function issueInvoice(actor: Actor, id: string) {
-  assertPermission(actor, "invoice.manage", "all");
+  assertPermission(actor, "invoice.manage", "self");
+  await assertInvoiceAccess(actor, id);
   const inv = await db.invoice.findUnique({ where: { id }, include: { client: true, lines: true } });
   if (!inv) throw new NotFoundError("Invoice not found.");
   if (inv.status !== "DRAFT") throw new AppError("This invoice is already issued.");
@@ -321,7 +340,8 @@ export async function issueInvoice(actor: Actor, id: string) {
 }
 
 export async function markSent(actor: Actor, id: string, sent: boolean) {
-  assertPermission(actor, "invoice.manage", "all");
+  assertPermission(actor, "invoice.manage", "self");
+  await assertInvoiceAccess(actor, id);
   const inv = await db.invoice.findUnique({ where: { id }, select: { status: true } });
   if (!inv) throw new NotFoundError("Invoice not found.");
   if (inv.status === "DRAFT" || inv.status === "CANCELLED") throw new AppError("Only issued invoices can be marked as sent.");
@@ -330,7 +350,8 @@ export async function markSent(actor: Actor, id: string, sent: boolean) {
 }
 
 export async function cancelInvoice(actor: Actor, id: string, reason: string) {
-  assertPermission(actor, "invoice.manage", "all");
+  assertPermission(actor, "invoice.manage", "self");
+  await assertInvoiceAccess(actor, id);
   if (reason.trim().length < 3) throw new AppError("Give a reason for cancelling.");
   const inv = await db.invoice.findUnique({ where: { id }, include: { payments: { where: { reversedAt: null }, select: { id: true } } } });
   if (!inv) throw new NotFoundError("Invoice not found.");
@@ -343,7 +364,8 @@ export async function cancelInvoice(actor: Actor, id: string, reason: string) {
 
 /** A new draft with the same client, currency and lines, dated today. */
 export async function duplicateInvoice(actor: Actor, id: string) {
-  assertPermission(actor, "invoice.manage", "all");
+  assertPermission(actor, "invoice.manage", "self");
+  await assertInvoiceAccess(actor, id);
   const inv = await db.invoice.findUnique({ where: { id }, include: { lines: { orderBy: { position: "asc" } }, client: { select: { paymentTermsDays: true } } } });
   if (!inv) throw new NotFoundError("Invoice not found.");
   const today = toDateOnlyString(todayInPKT());
@@ -357,9 +379,10 @@ export async function duplicateInvoice(actor: Actor, id: string) {
 export type InvoiceListFilter = { view?: "all" | "draft" | "outstanding" | "overdue" | "paid" | "cancelled"; clientId?: string; q?: string };
 
 export async function listInvoices(actor: Actor, f: InvoiceListFilter = {}) {
-  assertPermission(actor, "invoice.read", "all");
+  assertPermission(actor, "invoice.read", "self");
   const today = d0(toDateOnlyString(todayInPKT()));
   const where: Prisma.InvoiceWhereInput = {
+    ...invoiceScope(actor),
     ...(f.clientId ? { clientId: f.clientId } : {}),
     ...(f.q ? { OR: [{ number: { contains: f.q } }, { client: { name: { contains: f.q } } }] } : {}),
     ...(f.view === "draft" ? { status: "DRAFT" } : {}),
@@ -382,11 +405,11 @@ export async function listInvoices(actor: Actor, f: InvoiceListFilter = {}) {
 
 /** Totals per currency for the invoice page cards: outstanding, overdue, paid in the last 30 days. */
 export async function invoiceStats(actor: Actor) {
-  assertPermission(actor, "invoice.read", "all");
+  assertPermission(actor, "invoice.read", "self");
   const today = toDateOnlyString(todayInPKT());
   const [open, payments] = await Promise.all([
-    db.invoice.findMany({ where: { status: { in: ["ISSUED", "PARTIALLY_PAID"] } }, select: { currency: true, total: true, amountPaid: true, dueDate: true } }),
-    db.invoicePayment.findMany({ where: { reversedAt: null, paidOn: { gte: d0(addDaysIso(today, -30)) } }, select: { amount: true, invoice: { select: { currency: true } } } }),
+    db.invoice.findMany({ where: { AND: [invoiceScope(actor), { status: { in: ["ISSUED", "PARTIALLY_PAID"] } }] }, select: { currency: true, total: true, amountPaid: true, dueDate: true } }),
+    db.invoicePayment.findMany({ where: { reversedAt: null, paidOn: { gte: d0(addDaysIso(today, -30)) }, invoice: invoiceScope(actor) }, select: { amount: true, invoice: { select: { currency: true } } } }),
   ]);
   const by = () => Object.fromEntries(SALE_CURRENCIES.map((c) => [c, 0])) as Record<SaleCurrency, number>;
   const outstanding = by(), overdue = by(), collected = by();
@@ -404,9 +427,9 @@ export async function invoiceStats(actor: Actor) {
 }
 
 export async function getInvoice(actor: Actor, id: string) {
-  assertPermission(actor, "invoice.read", "all");
-  const inv = await db.invoice.findUnique({
-    where: { id },
+  assertPermission(actor, "invoice.read", "self");
+  const inv = await db.invoice.findFirst({
+    where: { AND: [{ id }, invoiceScope(actor)] },
     include: {
       client: true, salesperson: { select: { id: true, fullName: true } }, lines: { orderBy: { position: "asc" } },
       payments: { orderBy: { paidOn: "asc" } },

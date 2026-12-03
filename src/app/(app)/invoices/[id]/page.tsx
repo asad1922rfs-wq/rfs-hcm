@@ -18,9 +18,9 @@ import { InvoiceStatusBadge } from "../status";
 export const metadata = { title: "Invoice" };
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
-  const actor = await requirePagePermission("invoice.read", "all");
+  const actor = await requirePagePermission("invoice.read", "self");
   const inv = await getInvoice(actor, (await params).id);
-  const canManage = can(actor, "invoice.manage", "all");
+  const canManage = can(actor, "invoice.manage", "self");
   const canPay = can(actor, "payment.record", "all");
   const today = toDateOnlyString(todayInPKT());
   const n = (v: unknown) => Number(v);
