@@ -6,6 +6,7 @@ import { decryptField, encryptField } from "@/server/crypto";
 import { AppError, NotFoundError } from "@/server/errors";
 import { assertPermission, type Actor } from "@/server/auth/session";
 import { usdRate } from "@/server/services/fx";
+import { bankDetails, defaultCompany } from "@/server/services/invoice-companies";
 import { isSalesMonthLocked } from "@/server/services/sales-tracking";
 import { balanceOf, formatInvoiceNumber, invoiceTotals, lineTotals, paymentStatus, toCents, fromCents, type StoredStatus } from "@/core/invoices/calc";
 import { round2, saleUsd, SALE_CURRENCIES, type SaleCurrency, type SalesDepartment } from "@/core/sales/tracking";
@@ -178,7 +179,20 @@ export type DraftInput = {
   salespersonId?: string | null; comments?: string | null; lines: LineInput[];
   /** Links (kept when omitted on update). */
   dealId?: string | null; projectId?: string | null;
+  /** Issuing company (default company when empty) and the bank account printed on the invoice. */
+  companyId?: string | null; bankId?: string | null;
 };
+
+async function companyAndBank(input: { companyId?: string | null; bankId?: string | null; currency: SaleCurrency }) {
+  const company = input.companyId ? await db.invoiceCompany.findUnique({ where: { id: input.companyId } }) : await defaultCompany();
+  if (!company || !company.active) throw new AppError("Choose the company issuing this invoice (add one in Invoice settings).");
+  if (input.bankId) {
+    const bank = await db.invoiceBank.findUnique({ where: { id: input.bankId }, select: { companyId: true, currency: true, active: true } });
+    if (!bank || bank.companyId !== company.id || !bank.active) throw new AppError("Choose a bank account of this company.");
+    if (bank.currency !== input.currency) throw new AppError(`That bank account is for ${bank.currency}; this invoice is in ${input.currency}.`);
+  }
+  return { companyId: company.id, bankId: input.bankId || null };
+}
 
 function validateDraft(input: DraftInput) {
   if (!input.clientId) throw new AppError("Choose the client.");
@@ -213,7 +227,9 @@ export async function saveDraft(actor: Actor, id: string | null, input: DraftInp
   const client = await db.client.findUnique({ where: { id: input.clientId }, select: { id: true } });
   if (!client) throw new AppError("Choose the client.");
   const totals = invoiceTotals(lines);
+  const cb = await companyAndBank(input);
   const data = {
+    ...cb,
     clientId: input.clientId, currency: input.currency, issueDate: d0(input.issueDate), dueDate: d0(input.dueDate), department: input.department,
     salespersonId: input.salespersonId || null, comments: clean(input.comments, 4000), ...totals,
     ...(input.dealId !== undefined ? { dealId: input.dealId || null } : {}),
@@ -245,47 +261,59 @@ export async function deleteDraft(actor: Actor, id: string) {
 }
 
 export type InvoiceSnapshot = {
+  companyId?: string;
+  logoPath?: string | null;
   issuer: { name: string; address: string; vatNumber: string | null; companyNumber: string | null; email: string | null; phone: string | null; website: string | null };
   billTo: { name: string; contactName: string | null; address: string | null; country: string | null; email: string | null; taxNumber: string | null };
   bank: string | null;
   footer: string | null;
 };
 
-function buildSnapshot(settings: InvoiceSettings, client: { name: string; contactName: string | null; address: string | null; country: string | null; email: string | null; taxNumber: string | null }, currency: SaleCurrency): InvoiceSnapshot {
+type CompanyLike = { id: string; name: string; address: string | null; vatNumber: string | null; companyNumber: string | null; email: string | null; phone: string | null; website: string | null; footerNote: string | null; logoPath: string | null };
+type ClientLike = { name: string; contactName: string | null; address: string | null; country: string | null; email: string | null; taxNumber: string | null };
+
+function buildSnapshot(company: CompanyLike, bank: string | null, client: ClientLike, currency: SaleCurrency): InvoiceSnapshot {
   return {
-    issuer: {
-      name: settings.issuerName, address: settings.issuerAddress, vatNumber: settings.vatNumber || null, companyNumber: settings.companyNumber,
-      email: settings.email, phone: settings.phone, website: settings.website,
-    },
+    companyId: company.id,
+    logoPath: company.logoPath,
+    issuer: { name: company.name, address: company.address ?? "", vatNumber: company.vatNumber, companyNumber: company.companyNumber, email: company.email, phone: company.phone, website: company.website },
     billTo: { name: client.name, contactName: client.contactName, address: client.address, country: client.country, email: client.email, taxNumber: client.taxNumber },
-    bank: settings.bank[currency] ?? null,
-    footer: settings.footerNote ? settings.footerNote.replaceAll("{CURRENCY}", currency) : null,
+    bank,
+    footer: company.footerNote ? company.footerNote.replaceAll("{CURRENCY}", currency) : null,
   };
+}
+
+/** Company + bank text for an invoice: its own choice, else the company's default bank for the currency. */
+async function issuerFor(inv: { companyId: string | null; bankId: string | null; currency: SaleCurrency }) {
+  const company = inv.companyId ? await db.invoiceCompany.findUnique({ where: { id: inv.companyId } }) : await defaultCompany();
+  if (!company) return { company: null, bank: null };
+  const bankId = inv.bankId ?? (await db.invoiceBank.findFirst({ where: { companyId: company.id, currency: inv.currency, active: true }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }], select: { id: true } }))?.id;
+  const bank = await bankDetails(bankId);
+  return { company, bank: bank?.details ?? null, bankId: bank?.id ?? null };
 }
 
 /** Issue a draft: next number (row-locked, never reused), freeze issuer / client / bank details. */
 export async function issueInvoice(actor: Actor, id: string) {
   assertPermission(actor, "invoice.manage", "all");
-  const settings = await invoiceSettings();
-  if (!settings.saved) throw new AppError("Save the invoice settings (company details and bank details) before issuing invoices.");
   const inv = await db.invoice.findUnique({ where: { id }, include: { client: true, lines: true } });
   if (!inv) throw new NotFoundError("Invoice not found.");
   if (inv.status !== "DRAFT") throw new AppError("This invoice is already issued.");
   if (!inv.lines.length) throw new AppError("Add at least one line.");
-  if (!settings.bank[inv.currency]) throw new AppError(`Add the ${inv.currency} bank details in Invoice settings first, so the client knows where to pay.`);
-  const snapshot = buildSnapshot(settings, inv.client, inv.currency);
+  const { company, bank, bankId } = await issuerFor(inv);
+  if (!company) throw new AppError("Add the issuing company in Invoice settings first.");
+  if (!bank) throw new AppError(`Add a ${inv.currency} bank account for ${company.name} in Invoice settings (or choose one on the invoice), so the client knows where to pay.`);
+  const snapshot = buildSnapshot(company, bank, inv.client, inv.currency);
   const after = await db.$transaction(async (tx) => {
-    // Lock the settings row so two people issuing at once never get the same number.
-    const rows = await tx.$queryRaw<{ numberPrefix: string; nextNumber: number }[]>`SELECT numberPrefix, nextNumber FROM InvoiceSetting WHERE id = ${SETTINGS_ID} FOR UPDATE`;
-    const row = rows[0];
-    if (!row) throw new AppError("Save the invoice settings first.");
+    // Lock the company row so two people issuing at once never get the same number.
+    const rows = await tx.$queryRaw<{ numberPrefix: string; nextNumber: number }[]>`SELECT numberPrefix, nextNumber FROM InvoiceCompany WHERE id = ${company.id} FOR UPDATE`;
+    const row = rows[0]!;
     let n = Number(row.nextNumber);
     let number = formatInvoiceNumber(row.numberPrefix, n);
     while (await tx.invoice.findUnique({ where: { number }, select: { id: true } })) number = formatInvoiceNumber(row.numberPrefix, ++n);
-    await tx.invoiceSetting.update({ where: { id: SETTINGS_ID }, data: { nextNumber: n + 1 } });
+    await tx.invoiceCompany.update({ where: { id: company.id }, data: { nextNumber: n + 1 } });
     return tx.invoice.update({
       where: { id },
-      data: { number, status: "ISSUED", issuedAt: new Date(), issuedById: actor.userId, snapshot: snapshot as unknown as Prisma.InputJsonValue },
+      data: { number, status: "ISSUED", companyId: company.id, bankId, issuedAt: new Date(), issuedById: actor.userId, snapshot: snapshot as unknown as Prisma.InputJsonValue },
     });
   });
   await recordAudit({ actor, action: "invoice.issue", entityType: "Invoice", entityId: id, after: { number: after.number, total: num(after.total), currency: after.currency } });
@@ -321,7 +349,7 @@ export async function duplicateInvoice(actor: Actor, id: string) {
   const today = toDateOnlyString(todayInPKT());
   return saveDraft(actor, null, {
     clientId: inv.clientId, currency: inv.currency, issueDate: today, dueDate: addDaysIso(today, inv.client.paymentTermsDays), department: inv.department,
-    salespersonId: inv.salespersonId, comments: inv.comments,
+    salespersonId: inv.salespersonId, comments: inv.comments, companyId: inv.companyId, bankId: inv.bankId,
     lines: inv.lines.map((l) => ({ title: l.title, description: l.description, quantity: num(l.quantity), unitPrice: num(l.unitPrice), taxRate: num(l.taxRate) })),
   });
 }
@@ -485,7 +513,12 @@ export type InvoicePdfData = {
 /** Issued invoices use their frozen snapshot; drafts show current settings (marked DRAFT on the PDF). */
 export async function invoicePdfData(actor: Actor, id: string): Promise<InvoicePdfData> {
   const inv = await getInvoice(actor, id);
-  const snapshot = inv.snapshot ? (inv.snapshot as unknown as InvoiceSnapshot) : buildSnapshot(await invoiceSettings(), inv.client, inv.currency);
+  let snapshot = inv.snapshot as unknown as InvoiceSnapshot | null;
+  if (!snapshot) {
+    const { company, bank } = await issuerFor(inv);
+    if (!company) throw new AppError("Add the issuing company in Invoice settings first.");
+    snapshot = buildSnapshot(company, bank, inv.client, inv.currency);
+  }
   return {
     number: inv.number, status: inv.status, currency: inv.currency, issueDate: iso(inv.issueDate), dueDate: iso(inv.dueDate), snapshot,
     lines: inv.lines.map((l) => ({ title: l.title, description: l.description, quantity: num(l.quantity), unitPrice: num(l.unitPrice), amount: num(l.amount), taxRate: num(l.taxRate) })),

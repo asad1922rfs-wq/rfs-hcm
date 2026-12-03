@@ -6,6 +6,7 @@ import { recordAudit } from "@/server/audit";
 import { AppError, ForbiddenError, NotFoundError } from "@/server/errors";
 import { assertPermission, can, type Actor } from "@/server/auth/session";
 import { usdRate } from "@/server/services/fx";
+import { rateBoard } from "@/server/services/sales-rates";
 import { addSheet, companyName, newWorkbook, toFile, type Column, type ReportFile } from "@/server/services/reports";
 import {
   CURRENCY_SYMBOL, MAX_SALE_AMOUNT, optionList, round2, SALE_OPTION_PRESETS, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENT_LABEL,
@@ -75,6 +76,8 @@ export type SaleRow = {
   fee: number;
   bankFee: number;
   rate: number;
+  /** Rate saved with the sale when it was entered */
+  savedRate: number;
   fxSource: string;
   fxFetchedAt: Date | null;
   grossUsd: number;
@@ -266,17 +269,20 @@ export async function listSales(actor: Actor, range: Range): Promise<SaleRow[]> 
     }),
     lockedMonths(),
   ]);
+  // Value every sale at the rate board's rates (live or manual); the saved rate stays on the record.
+  const board = await rateBoard();
   const userIds = [...new Set(rows.map((r) => r.createdById))];
   const users = userIds.length ? await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, displayName: true } }) : [];
   const name = new Map(users.map((u) => [u.id, u.displayName]));
   return rows.map((r) => {
-    const amounts = { gross: num(r.grossAmount), tax: num(r.taxAmount), vat: num(r.vatAmount), fee: num(r.feeAmount), bankFee: num(r.bankFeeAmount), rate: num(r.fxRate) };
+    const boardRate = board.effective[r.currency];
+    const amounts = { gross: num(r.grossAmount), tax: num(r.taxAmount), vat: num(r.vatAmount), fee: num(r.feeAmount), bankFee: num(r.bankFeeAmount), rate: boardRate > 0 ? boardRate : num(r.fxRate) };
     const saleDate = toDateOnlyString(r.saleDate);
     return {
       id: r.id, saleDate, department: r.department, status: r.status, ownerEmployeeId: r.ownerEmployeeId, ownerName: r.owner?.fullName ?? null,
       client: r.client, contactPhone: r.contactPhone, contactEmail: r.contactEmail, project: r.project, website: r.website, milestoneId: r.milestoneId,
       platform: r.platform, paymentMode: r.paymentMode, account: r.account, currency: r.currency,
-      ...amounts, fxSource: r.fxSource, fxFetchedAt: r.fxFetchedAt, ...saleUsd(amounts), netUsd: num(r.netUsd),
+      ...amounts, savedRate: num(r.fxRate), fxSource: r.fxSource, fxFetchedAt: r.fxFetchedAt, ...saleUsd(amounts),
       deliveryDate: iso(r.deliveryDate), paymentDate: iso(r.paymentDate), reference: r.reference, notes: r.notes,
       createdBy: name.get(r.createdById) ?? null, createdAt: r.createdAt, locked: locks.has(saleDate.slice(0, 7)),
     };

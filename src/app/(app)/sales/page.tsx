@@ -15,6 +15,8 @@ import { formatDate, formatUSD } from "@/lib/format";
 import { todayInPKT, toDateOnlyString } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { DeleteSaleButton, MonthLockButton, SaleFormDialog, type SaleFormOptions } from "./sales-client";
+import { rateBoard } from "@/server/services/sales-rates";
+import { RateBoard } from "./rate-board";
 import { DailyNetChart, DepartmentDonut, SalespersonChart } from "./sales-charts";
 
 export const metadata = { title: "Sales" };
@@ -79,12 +81,13 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const prevFrom = custom ? toDateOnlyString(new Date(d0(from).getTime() - days * 86_400_000)) : `${shiftMonth(month, -1)}-01`;
   const prevEnd = custom ? toDateOnlyString(new Date(d0(from).getTime() - 86_400_000)) : monthEnd(shiftMonth(month, -1));
 
-  const [all, prev, opts, people, locks] = await Promise.all([
+  const [all, prev, opts, people, locks, board] = await Promise.all([
     listSales(actor, { from, to, ownerEmployeeId: owner }),
     listSales(actor, { from: prevFrom, to: prevEnd, ownerEmployeeId: owner }),
     canAdd ? saleFormOptions(actor) : null,
     salespeople(actor),
     lockedMonths(),
+    rateBoard(),
   ]);
   const rows = all.filter((r) => (!dept || r.department === dept) && (!status || r.status === status));
   const s = summarise(all, { from, to });
@@ -118,7 +121,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     id: r.id, saleDate: r.saleDate, department: r.department, status: r.status, ownerEmployeeId: r.ownerEmployeeId, client: r.client,
     contactPhone: r.contactPhone, contactEmail: r.contactEmail, project: r.project, website: r.website, milestoneId: r.milestoneId, platform: r.platform,
     paymentMode: r.paymentMode, account: r.account, currency: r.currency, gross: r.gross, tax: r.tax, vat: r.vat, fee: r.fee, bankFee: r.bankFee,
-    rate: r.rate, fxSource: r.fxSource, deliveryDate: r.deliveryDate, paymentDate: r.paymentDate, reference: r.reference, notes: r.notes,
+    rate: r.savedRate, fxSource: r.fxSource, deliveryDate: r.deliveryDate, paymentDate: r.paymentDate, reference: r.reference, notes: r.notes,
   });
   const avgDeal = s.combined.count ? s.combined.netUsd / s.combined.count : 0;
   const periodLabel = custom ? `${formatDate(d0(from))} – ${formatDate(d0(to))}` : monthLabel(month);
@@ -140,6 +143,8 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           </>
         }
       />
+
+      <RateBoard canEdit={isAdmin} board={{ mode: board.mode, manual: board.manual, live: board.live && { ...board.live, fetchedAt: board.live.fetchedAt.toISOString() } }} />
 
       <Card className="mb-6 py-4">
         <CardContent className="flex flex-wrap items-end gap-3">
@@ -282,7 +287,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                     <TableCell className="whitespace-nowrap text-right tabular-nums">
                       {formatMoney(r.gross, r.currency)}
                       {deductions > 0 && <span className="block text-xs text-muted-foreground">−{formatMoney(deductions, r.currency)}</span>}
-                      {r.currency !== "USD" && <span className="block text-[11px] text-muted-foreground">@ {r.rate.toFixed(4)}{r.fxSource === "MANUAL" ? " manual" : ""}</span>}
+                      {r.currency !== "USD" && <span className="block text-[11px] text-muted-foreground">@ {r.rate.toFixed(4)}</span>}
                     </TableCell>
                     <TableCell className="hidden text-right tabular-nums md:table-cell">{formatUSD(r.grossUsd)}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">{formatUSD(r.netUsd)}</TableCell>

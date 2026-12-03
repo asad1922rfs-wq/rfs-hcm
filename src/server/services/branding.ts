@@ -70,8 +70,8 @@ export async function readCompanyLogo(): Promise<{ data: Buffer; mime: string } 
  * The logo as a data URI a PDF can embed (PNG or JPEG only). WebP / SVG logos are converted to PNG with sharp;
  * null when there is no logo or it cannot be converted.
  */
-export async function pdfLogoDataUri(): Promise<string | null> {
-  const logo = await readCompanyLogo();
+export async function pdfLogoDataUri(given?: { data: Buffer; mime: string } | null): Promise<string | null> {
+  const logo = given ?? (await readCompanyLogo());
   if (!logo) return null;
   try {
     const sharp = (await import("sharp")).default;

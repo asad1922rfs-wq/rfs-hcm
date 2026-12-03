@@ -3,6 +3,7 @@ import { getActor } from "@/server/auth/session";
 import { AppError } from "@/server/errors";
 import { invoicePdfData } from "@/server/services/invoices";
 import { pdfLogoDataUri } from "@/server/services/branding";
+import { readInvoiceCompanyLogo } from "@/server/services/invoice-companies";
 import { renderInvoice } from "@/server/pdf/invoice";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!actor || actor.mustChangePassword) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   try {
     const data = await invoicePdfData(actor, (await params).id);
-    const pdf = await renderInvoice(data, await pdfLogoDataUri());
+    const own = await readInvoiceCompanyLogo(data.snapshot.logoPath);
+    const pdf = await renderInvoice(data, await pdfLogoDataUri(own));
     const filename = `${data.number ?? "invoice-draft"}.pdf`;
     const disposition = new URL(req.url).searchParams.get("download") ? "attachment" : "inline";
     return new NextResponse(new Uint8Array(pdf), {

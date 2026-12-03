@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePagePermission } from "@/server/auth/session";
+import { companyOptions } from "@/server/services/invoice-companies";
 import { clientOptions, invoiceSalespeople, invoiceSettings } from "@/server/services/invoices";
 import { getDeal } from "@/server/services/crm";
 import { can } from "@/server/auth/session";
@@ -15,7 +16,8 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
   const actor = await requirePagePermission("invoice.manage", "all");
   const sp = await searchParams;
   const deal = sp.deal && can(actor, "crm.deal.read", "self") ? await getDeal(actor, sp.deal).catch(() => null) : null;
-  const [clients, people, settings] = await Promise.all([clientOptions(), invoiceSalespeople(), invoiceSettings()]);
+  const [clients, people, settings, companies] = await Promise.all([clientOptions(), invoiceSalespeople(), invoiceSettings(), companyOptions()]);
+  const co = companies[0];
   const today = toDateOnlyString(todayInPKT());
   const client = clients.find((c) => c.id === (deal?.clientId ?? sp.client));
   return (
@@ -29,8 +31,9 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
             <InvoiceEditor
               clients={clients}
               people={people}
-              defaultTaxRate={settings.defaultTaxRate}
-              defaultTermsDays={settings.defaultTermsDays}
+              companies={companies}
+              defaultTaxRate={co?.defaultTaxRate ?? settings.defaultTaxRate}
+              defaultTermsDays={co?.defaultTermsDays ?? settings.defaultTermsDays}
               draft={{
                 id: null, clientId: client?.id ?? "", currency: deal?.currency ?? client?.currency ?? "GBP", issueDate: today, dealId: deal?.id ?? null,
                 dueDate: addDaysIso(today, client?.paymentTermsDays ?? settings.defaultTermsDays), department: client?.department ?? "FRONT",

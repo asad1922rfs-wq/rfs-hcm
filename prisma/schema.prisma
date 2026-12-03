@@ -941,6 +941,11 @@ model Invoice {
   deal            CrmDeal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
   projectId       String?
   project         Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  /// Issuing company (own logo, details and numbering) and the bank account printed on the invoice
+  companyId       String?
+  company         InvoiceCompany?  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  bankId          String?
+  bank            InvoiceBank?     @relation(fields: [bankId], references: [id], onDelete: SetNull)
   subtotal        Decimal          @default(0) @db.Decimal(14, 2)
   taxTotal        Decimal          @default(0) @db.Decimal(14, 2)
   total           Decimal          @default(0) @db.Decimal(14, 2)
@@ -1258,4 +1263,56 @@ model ProjectTask {
 
   @@index([projectId, status])
   @@index([assigneeEmployeeId, status])
+}
+
+/// A company that issues invoices (RFS Ltd and the group's other companies), with its own logo and numbering.
+model InvoiceCompany {
+  id               String        @id @default(cuid())
+  name             String        @db.VarChar(200)
+  address          String?       @db.VarChar(500)
+  vatNumber        String?       @db.VarChar(60)
+  companyNumber    String?       @db.VarChar(60)
+  email            String?       @db.VarChar(160)
+  phone            String?       @db.VarChar(40)
+  website          String?       @db.VarChar(200)
+  logoPath         String?       @db.VarChar(120)
+  numberPrefix     String        @default("INV-") @db.VarChar(20)
+  nextNumber       Int           @default(1)
+  defaultTermsDays Int           @default(0)
+  defaultTaxRate   Decimal       @default(20) @db.Decimal(5, 2)
+  /// Footer line; {CURRENCY} is replaced with GBP / USD / EUR
+  footerNote       String?       @db.VarChar(500)
+  isDefault        Boolean       @default(false)
+  active           Boolean       @default(true)
+  banks            InvoiceBank[]
+  invoices         Invoice[]
+  updatedById      String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+/// A bank account of an invoicing company for one currency; the details text is stored encrypted.
+model InvoiceBank {
+  id         String         @id @default(cuid())
+  companyId  String
+  company    InvoiceCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  label      String         @db.VarChar(80)
+  currency   SaleCurrency
+  detailsEnc String         @db.Text
+  isDefault  Boolean        @default(false)
+  active     Boolean        @default(true)
+  invoices   Invoice[]
+  createdAt  DateTime       @default(now())
+
+  @@index([companyId, currency])
+}
+
+/// Exchange rates used on the Sales page: LIVE (fetched) or MANUAL (entered). One row, id "default".
+model SalesRateSetting {
+  id          String   @id
+  mode        String   @default("LIVE") @db.VarChar(10)
+  gbpRate     Decimal? @db.Decimal(16, 8)
+  eurRate     Decimal? @db.Decimal(16, 8)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
 }

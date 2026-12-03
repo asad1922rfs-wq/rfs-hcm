@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Download, ExternalLink } from "lucide-react";
 import { can, requirePagePermission } from "@/server/auth/session";
+import { companyOptions } from "@/server/services/invoice-companies";
 import { clientOptions, getInvoice, invoiceSalespeople, invoiceSettings, PAYMENT_METHODS, type InvoiceSnapshot } from "@/server/services/invoices";
 import { balanceOf, displayStatus } from "@/core/invoices/calc";
 import { formatMoney, SALES_DEPARTMENT_LABEL } from "@/core/sales/tracking";
@@ -34,7 +35,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const name = (id: string | null) => (id ? (inv.userNames[id] ?? "—") : "—");
 
   const isDraft = inv.status === "DRAFT";
-  const [clients, people, settings] = isDraft && canManage ? await Promise.all([clientOptions(), invoiceSalespeople(), invoiceSettings()]) : [[], [], null];
+  const [clients, people, settings, companies] = isDraft && canManage ? await Promise.all([clientOptions(), invoiceSalespeople(), invoiceSettings(), companyOptions()]) : [[], [], null, []];
+  const co = companies.find((c) => c.id === inv.companyId) ?? companies[0];
 
   return (
     <>
@@ -67,11 +69,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             <InvoiceEditor
               clients={clients}
               people={people}
-              defaultTaxRate={settings.defaultTaxRate}
-              defaultTermsDays={settings.defaultTermsDays}
+              companies={companies}
+              defaultTaxRate={co?.defaultTaxRate ?? settings.defaultTaxRate}
+              defaultTermsDays={co?.defaultTermsDays ?? settings.defaultTermsDays}
               draft={{
                 id: inv.id, clientId: inv.clientId, currency: inv.currency, issueDate: toDateOnlyString(inv.issueDate), dueDate: toDateOnlyString(inv.dueDate),
-                department: inv.department, salespersonId: inv.salespersonId, comments: inv.comments ?? "",
+                department: inv.department, salespersonId: inv.salespersonId, comments: inv.comments ?? "", companyId: inv.companyId, bankId: inv.bankId,
                 lines: inv.lines.map((l) => ({ title: l.title, description: l.description, quantity: n(l.quantity), unitPrice: n(l.unitPrice), taxRate: n(l.taxRate) })),
               }}
             />

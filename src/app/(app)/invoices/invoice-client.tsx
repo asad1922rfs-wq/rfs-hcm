@@ -34,6 +34,8 @@ export type DraftValues = {
   comments: string;
   lines: { title: string; description: string | null; quantity: number; unitPrice: number; taxRate: number }[];
   dealId?: string | null;
+  companyId?: string | null;
+  bankId?: string | null;
   projectId?: string | null;
 };
 
@@ -41,12 +43,19 @@ const n = (s: string) => (s.trim() === "" ? 0 : Number(s));
 let keySeq = 1;
 
 /** Create or edit a draft invoice: client, currency, dates, salesperson and line items with live totals. */
-export function InvoiceEditor({ draft, clients, people, defaultTaxRate, defaultTermsDays }: {
+export function InvoiceEditor({ draft, clients, people, defaultTaxRate, defaultTermsDays, companies }: {
   draft: DraftValues; clients: ClientOption[]; people: Person[]; defaultTaxRate: number; defaultTermsDays: number;
+  companies: { id: string; name: string; banks: { id: string; label: string; currency: SaleCurrency; isDefault: boolean }[] }[];
 }) {
   const router = useRouter();
   const [saving, start] = useTransition();
-  const [v, setV] = useState({ ...draft, salespersonId: draft.salespersonId ?? "" });
+  const pickBank = (companyId: string, currency: SaleCurrency, current?: string | null) => {
+    const banks = companies.find((c) => c.id === companyId)?.banks.filter((b) => b.currency === currency) ?? [];
+    return banks.find((b) => b.id === current)?.id ?? banks.find((b) => b.isDefault)?.id ?? banks[0]?.id ?? "";
+  };
+  const firstCompany = draft.companyId ?? companies[0]?.id ?? "";
+  const [v, setV] = useState({ ...draft, salespersonId: draft.salespersonId ?? "", companyId: firstCompany, bankId: pickBank(firstCompany, draft.currency, draft.bankId) });
+  const bankChoices = companies.find((c) => c.id === v.companyId)?.banks.filter((b) => b.currency === v.currency) ?? [];
   const [lines, setLines] = useState<Line[]>(() =>
     (draft.lines.length ? draft.lines : [{ title: "", description: "", quantity: 1, unitPrice: 0, taxRate: defaultTaxRate }]).map((l) => ({
       key: keySeq++, title: l.title, description: l.description ?? "", quantity: String(l.quantity), unitPrice: l.unitPrice ? String(l.unitPrice) : "", taxRate: String(l.taxRate),
@@ -61,7 +70,7 @@ export function InvoiceEditor({ draft, clients, people, defaultTaxRate, defaultT
     const c = clients.find((x) => x.id === id);
     setV((s) => ({
       ...s, clientId: id,
-      ...(c ? { currency: c.currency, department: c.department, salespersonId: c.ownerEmployeeId ?? s.salespersonId, dueDate: addDaysIso(s.issueDate, c.paymentTermsDays ?? defaultTermsDays) } : {}),
+      ...(c ? { currency: c.currency, bankId: pickBank(s.companyId, c.currency, s.bankId), department: c.department, salespersonId: c.ownerEmployeeId ?? s.salespersonId, dueDate: addDaysIso(s.issueDate, c.paymentTermsDays ?? defaultTermsDays) } : {}),
     }));
   };
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -70,7 +79,7 @@ export function InvoiceEditor({ draft, clients, people, defaultTaxRate, defaultT
     setError(null);
     start(async () => {
       const r = await saveDraftAction(draft.id, {
-        ...v, salespersonId: v.salespersonId || null, comments: v.comments || null,
+        ...v, salespersonId: v.salespersonId || null, comments: v.comments || null, companyId: v.companyId || null, bankId: v.bankId || null,
         lines: lines.filter((l) => l.title.trim()).map((l) => ({ title: l.title, description: l.description || null, quantity: n(l.quantity), unitPrice: n(l.unitPrice), taxRate: n(l.taxRate) })),
       });
       if (!r.ok) {
@@ -87,6 +96,18 @@ export function InvoiceEditor({ draft, clients, people, defaultTaxRate, defaultT
     <div className="grid gap-5">
       {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label="From company" name="companyId" required className="sm:col-span-2">
+          <NativeSelect id="f-companyId" value={v.companyId} onChange={(e) => setV((s) => ({ ...s, companyId: e.target.value, bankId: pickBank(e.target.value, s.currency) }))}>
+            {companies.length === 0 && <option value="">— Add a company in Invoice settings —</option>}
+            {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field label="Bank account on invoice" name="bankId" className="sm:col-span-2" hint={bankChoices.length ? undefined : `No ${v.currency} bank for this company — add one in Invoice settings`}>
+          <NativeSelect id="f-bankId" value={v.bankId} onChange={(e) => setV((s) => ({ ...s, bankId: e.target.value }))}>
+            {bankChoices.length === 0 && <option value="">—</option>}
+            {bankChoices.map((b) => <option key={b.id} value={b.id}>{b.label}{b.isDefault ? " (default)" : ""}</option>)}
+          </NativeSelect>
+        </Field>
         <Field label="Client" name="clientId" required className="sm:col-span-2">
           <NativeSelect id="f-clientId" value={v.clientId} onChange={(e) => pickClient(e.target.value)}>
             <option value="">— Choose a client —</option>
@@ -94,7 +115,7 @@ export function InvoiceEditor({ draft, clients, people, defaultTaxRate, defaultT
           </NativeSelect>
         </Field>
         <Field label="Currency" name="currency" required>
-          <NativeSelect id="f-currency" value={v.currency} onChange={(e) => setV((s) => ({ ...s, currency: e.target.value as SaleCurrency }))}>
+          <NativeSelect id="f-currency" value={v.currency} onChange={(e) => setV((s) => ({ ...s, currency: e.target.value as SaleCurrency, bankId: pickBank(s.companyId, e.target.value as SaleCurrency, s.bankId) }))}>
             {SALE_CURRENCIES.map((c) => <option key={c} value={c}>{c} ({CURRENCY_SYMBOL[c]})</option>)}
           </NativeSelect>
         </Field>

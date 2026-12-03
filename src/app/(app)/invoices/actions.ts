@@ -68,6 +68,8 @@ const draftSchema = z.object({
   comments: z.string().max(4000).nullable().optional(),
   dealId: z.string().max(40).nullable().optional(),
   projectId: z.string().max(40).nullable().optional(),
+  companyId: z.string().max(40).nullable().optional(),
+  bankId: z.string().max(40).nullable().optional(),
   lines: z.array(z.object({
     title: z.string().max(200),
     description: z.string().max(500).nullable().optional(),
