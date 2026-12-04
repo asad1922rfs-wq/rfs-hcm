@@ -94,14 +94,25 @@ cd - >/dev/null
 rm -rf \$NEW
 mv \$IN \$NEW
 echo "\$CUR" > ~/previous-version.txt
-touch \$NEW/nodejs/tmp/restart.txt
 ln -sfn \$NEW current
+touch \$NEW/nodejs/tmp/restart.txt
 echo "current -> \$(readlink current) (previous: \$CUR)"
+# LiteSpeed keeps the old process (it resolved the symlink at start); stop only this app's old next-server,
+# and the next request starts the new version. Other sites on this account are never touched.
+APPROOT=\$PWD/versions/
+for p in \$(pgrep -u "\$(id -u)" -f next-server || true); do
+  d=\$(readlink /proc/\$p/cwd || true)
+  case "\$d" in "\$APPROOT"*) [ "\$d" != "\$PWD/\$NEW/nodejs" ] && kill "\$p" && echo "stopped old process \$p (\$d)";; esac
+done
+rm -rf versions/.incoming-*
 REMOTE
 
 echo "==> Health check"
+BUILD_ID=$(cat .next/BUILD_ID)
 for i in $(seq 1 20); do
-  if curl -fsS -m 20 "$DEPLOY_URL/api/health" | grep -q '"ok"'; then echo "Live: $DEPLOY_URL ($SHA)"; exit 0; fi
+  if curl -fsS -m 20 "$DEPLOY_URL/api/health" | grep -q '"ok"' && curl -fsS -m 30 "$DEPLOY_URL/login" | grep -q -- "$BUILD_ID"; then
+    echo "Live: $DEPLOY_URL ($SHA, build $BUILD_ID)"; exit 0
+  fi
   sleep 3
 done
 echo "Health check failed: see $DEPLOY_DIR/current/nodejs/console.log on the server"; exit 1
