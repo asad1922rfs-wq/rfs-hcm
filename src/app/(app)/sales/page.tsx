@@ -42,6 +42,8 @@ function StatusBadge({ s }: { s: SaleStatus }) {
   return <span className={cn("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium", STATUS_TONE[s])}>{SALE_STATUS_LABEL[s]}</span>;
 }
 
+const PAGE_SIZE = 8;
+
 function SubtotalRow({ label, t, span }: { label: string; t: SalesTotals; span: number }) {
   return (
     <TableRow>
@@ -52,7 +54,7 @@ function SubtotalRow({ label, t, span }: { label: string; t: SalesTotals; span: 
   );
 }
 
-export default async function SalesPage({ searchParams }: { searchParams: Promise<{ month?: string; from?: string; to?: string; dept?: string; status?: string; owner?: string }> }) {
+export default async function SalesPage({ searchParams }: { searchParams: Promise<{ month?: string; from?: string; to?: string; dept?: string; status?: string; owner?: string; page?: string }> }) {
   const actor = await requirePagePermission("sales.read", "self");
   const scope = salesScope(actor);
   const isAdmin = can(actor, "sales.manage", "all");
@@ -84,6 +86,10 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     rateBoard(),
   ]);
   const rows = all.filter((r) => (!dept || r.department === dept) && (!status || r.status === status));
+  // The table shows PAGE_SIZE sales at a time; the totals below it still cover the whole period.
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1));
+  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const hasVat = rows.some((r) => r.tax + r.vat > 0);
   const span = hasVat ? 11 : 10;
   const s = summarise(all, { from, to });
@@ -248,7 +254,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((r) => {
+              {pageRows.map((r) => {
                 const payout = Math.round((r.received - r.fee - r.bankFee - r.vat - (r.receivedSet ? 0 : r.tax)) * 100) / 100;
                 const mine = isAdmin || r.ownerEmployeeId === actor.employeeId;
                 const m = (x: number) => formatMoney(x, r.receivedCurrency);
@@ -296,6 +302,25 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
               {!dept && status !== "RECEIVED" && s.pipeline.count > 0 && <SubtotalRow label="Pipeline — to be confirmed / ongoing" t={s.pipeline} span={span} />}
             </TableFooter>
           </Table>
+          {pages > 1 && (
+            <div className="flex items-center justify-between gap-2 border-t px-4 py-3 text-sm">
+              <span className="text-muted-foreground">
+                Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, rows.length)} of {rows.length} · Page {page} of {pages}
+              </span>
+              <div className="flex gap-2">
+                {page > 1 ? (
+                  <Button asChild variant="outline" size="sm"><Link href={q({ page: String(page - 1) })}><ChevronLeft className="size-4" /> Previous</Link></Button>
+                ) : (
+                  <Button variant="outline" size="sm" disabled><ChevronLeft className="size-4" /> Previous</Button>
+                )}
+                {page < pages ? (
+                  <Button asChild variant="outline" size="sm"><Link href={q({ page: String(page + 1) })}>Next <ChevronRight className="size-4" /></Link></Button>
+                ) : (
+                  <Button variant="outline" size="sm" disabled>Next <ChevronRight className="size-4" /></Button>
+                )}
+              </div>
+            </div>
+          )}
         </Card>
       )}
     </>
