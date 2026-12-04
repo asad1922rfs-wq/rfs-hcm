@@ -36,8 +36,19 @@ cp -r .next/standalone/.next "$STAGE/nodejs/.next"
 cp .next/standalone/server.js .next/standalone/package.json "$STAGE/nodejs/"
 cp -r .next/static "$STAGE/nodejs/.next/static"
 cp -r public "$STAGE/nodejs/public"
-cp -r prisma "$STAGE/nodejs/prisma"   # schema + migrations, for migrate deploy / generate on the server
+cp -r prisma "$STAGE/nodejs/prisma"   # schema + migrations, for migrate deploy on the server
 # Never upload the standalone node_modules (Windows binaries) or the local .env.
+
+# The live Prisma client is a Linux build. If the data model changed, build a new one here for Linux
+# (the server's trimmed @prisma/client cannot run `prisma generate`) and ship it with this version.
+norm() { tr -d '\r' | grep -v binaryTargets | sed 's/[[:space:]]\+/ /g; s/^ //; s/ $//' | grep -v '^$' | sort; }
+LIVE_SCHEMA=$("${SSH[@]}" "cat $DEPLOY_DIR/current/nodejs/node_modules/.prisma/client/schema.prisma")
+if [ "$(norm < prisma/schema.prisma)" != "$(printf '%s\n' "$LIVE_SCHEMA" | norm)" ]; then
+  echo "==> Prisma schema changed: generating a Linux client"
+  sed 's/^\([[:space:]]*\)provider *= *"prisma-client-js"/&\n\1binaryTargets = ["native", "debian-openssl-1.1.x"]/' prisma/schema.prisma > "$STAGE/schema.linux.prisma"
+  npx prisma generate --schema "$STAGE/schema.linux.prisma"
+  cp -r node_modules/.prisma/client "$STAGE/nodejs/prisma-client"
+fi
 
 echo "==> Uploading"
 tar -C "$STAGE" -czf - nodejs | "${SSH[@]}" "set -e; cd $DEPLOY_DIR; rm -rf versions/.incoming-$SHA; mkdir -p versions/.incoming-$SHA; tar -xzf - -C versions/.incoming-$SHA"
@@ -64,10 +75,9 @@ cp \$CUR/public_html/.htaccess \$IN/public_html/
 
 set -a; . ./config/.env; set +a
 cd \$IN/nodejs
-if ! cmp -s prisma/schema.prisma node_modules/.prisma/client/schema.prisma; then
-  echo "Prisma schema changed: regenerating the client (own copy, not the shared hard links)"
-  cp -r node_modules/.prisma node_modules/.prisma.copy && rm -rf node_modules/.prisma && mv node_modules/.prisma.copy node_modules/.prisma
-  npx -y prisma@6.19.3 generate --schema prisma/schema.prisma
+if [ -d prisma-client ]; then
+  echo "Installing the new Prisma client (replaces the hard links, older versions keep theirs)"
+  rm -rf node_modules/.prisma/client && mv prisma-client node_modules/.prisma/client
 fi
 npx -y prisma@6.19.3 migrate deploy --schema prisma/schema.prisma
 cd - >/dev/null
