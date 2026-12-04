@@ -381,7 +381,10 @@ export function summarise(rows: SaleRow[], range?: { from: string; to: string })
     return { currency: c, count: list.length, gross: round2(list.reduce((s, r) => s + r.gross, 0)), netUsd: round2(list.reduce((s, r) => s + r.netUsd, 0)) };
   });
   const owners = new Map<string, SaleRow[]>();
-  for (const r of rows) owners.set(r.ownerName ?? "Unassigned", [...(owners.get(r.ownerName ?? "Unassigned") ?? []), r]);
+  for (const r of rows) {
+    const name = salespersonLabel(r.ownerName, r.notes) ?? "Unassigned";
+    owners.set(name, [...(owners.get(name) ?? []), r]);
+  }
   const byOwner = [...owners.entries()]
     .map(([name, list]) => ({ name, received: totalsOf(list.filter((r) => r.status === "RECEIVED")), pipeline: totalsOf(list.filter((r) => r.status !== "RECEIVED")) }))
     .sort((a, b) => b.received.netUsd + b.pipeline.netUsd - (a.received.netUsd + a.pipeline.netUsd));
