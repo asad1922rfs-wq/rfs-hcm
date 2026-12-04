@@ -9,7 +9,7 @@ import { rateBoard } from "@/server/services/sales-rates";
 import { addSheet, companyName, newWorkbook, toFile, type Column, type ReportFile } from "@/server/services/reports";
 import {
   CURRENCY_SYMBOL, MAX_SALE_AMOUNT, optionList, round2, SALE_OPTION_PRESETS, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENT_LABEL,
-  SALES_DEPARTMENTS, saleAmountError, saleUsd, type SaleCurrency, type SalesDepartment, type SaleStatus,
+  SALES_DEPARTMENTS, saleAmountError, salespersonLabel, saleUsd, type SaleCurrency, type SalesDepartment, type SaleStatus,
 } from "@/core/sales/tracking";
 import { formatDate } from "@/lib/format";
 import { todayInPKT, toDateOnlyString } from "@/lib/dates";
@@ -446,7 +446,7 @@ function departmentSheet(wb: ExcelJS.Workbook, name: string, title: string, peri
     const row = ws.addRow({
       milestone: r.milestoneId ?? fmtIso(r.saleDate), client: r.client, project: [r.website, r.project].filter(Boolean).join(" · "),
       delivery: fmtIso(r.deliveryDate ?? r.saleDate), currency: r.currency, gross: r.gross, rcur: r.receivedCurrency, received: r.received, fee: round2(r.fee + r.bankFee), vat: round2(r.tax + r.vat),
-      payout: round2(r.received - r.fee - r.bankFee - r.vat - (r.receivedSet ? 0 : r.tax)), status: SALE_STATUS_LABEL[r.status], netUsd: r.netUsd, owner: r.ownerName ?? "", notes: r.notes ?? "",
+      payout: round2(r.received - r.fee - r.bankFee - r.vat - (r.receivedSet ? 0 : r.tax)), status: SALE_STATUS_LABEL[r.status], netUsd: r.netUsd, owner: salespersonLabel(r.ownerName, r.notes) ?? "", notes: r.notes ?? "",
     });
     row.getCell("gross").numFmt = moneyFmt(r.currency);
     for (const k of ["received", "fee", "vat", "payout"]) row.getCell(k).numFmt = moneyFmt(r.receivedCurrency);

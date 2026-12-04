@@ -21,6 +21,11 @@ export const SALE_OPTION_PRESETS = {
   account: ["Lloyds", "Freelancer", "BOA", "Payoneer", "Wise", "PayPal", "Stripe"],
 } as const;
 
+/** Salesperson to show for a sale: its employee, or a former one named in the notes ("Account manager: Name"). */
+export function salespersonLabel(ownerName: string | null, notes: string | null): string | null {
+  return ownerName ?? notes?.match(/^Account manager:\s*(.+)$/m)?.[1]?.trim() ?? null;
+}
+
 /** Largest single amount accepted (in the sale's currency). */
 export const MAX_SALE_AMOUNT = 100_000_000;
 

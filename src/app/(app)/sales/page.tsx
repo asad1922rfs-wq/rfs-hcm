@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Clock3, Download, Globe2, Lock, Store, Trend
 import { can, requirePagePermission } from "@/server/auth/session";
 import { listSales, lockedMonths, saleFormOptions, salesScope, salespeople, summarise, type SaleRow, type SalesTotals } from "@/server/services/sales-tracking";
 import {
-  formatMoney, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENTS, type SalesDepartment, type SaleStatus,
+  formatMoney, SALE_STATUS_LABEL, SALE_STATUSES, SALES_DEPARTMENTS, salespersonLabel, type SalesDepartment, type SaleStatus,
 } from "@/core/sales/tracking";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -257,7 +257,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                     <TableCell className="whitespace-nowrap font-medium">{r.milestoneId ?? formatDate(d0(r.saleDate)).slice(0, 6)}</TableCell>
                     <TableCell>
                       <div className="font-medium">{r.client}</div>
-                      {scope === "all" && r.ownerName && <div className="text-xs text-muted-foreground">{r.ownerName}</div>}
+                      {scope === "all" && salespersonLabel(r.ownerName, r.notes) && <div className="text-xs text-muted-foreground">{salespersonLabel(r.ownerName, r.notes)}</div>}
                     </TableCell>
                     <TableCell className="hidden md:table-cell">
                       {r.website ? <span className="underline">{r.website}</span> : null}
