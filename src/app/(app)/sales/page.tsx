@@ -265,7 +265,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                       <div className="font-medium">{r.client}</div>
                       {scope === "all" && salespersonLabel(r.ownerName, r.notes) && <div className="text-xs text-muted-foreground">{salespersonLabel(r.ownerName, r.notes)}</div>}
                     </TableCell>
-                    <TableCell className="hidden md:table-cell">
+                    <TableCell className="hidden min-w-36 max-w-56 whitespace-normal text-xs md:table-cell">
                       {r.website ? <span className="underline">{r.website}</span> : null}
                       {r.project && <div className={r.website ? "text-xs text-muted-foreground" : undefined}>{r.project}</div>}
                       {!r.website && !r.project && "—"}
