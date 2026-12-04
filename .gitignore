@@ -17,3 +17,7 @@ docker/backups/
 /*.xlsx
 /*.xls
 /*.csv
+
+# SSH deploy keys and the local env copy: never commit
+/deploy-keys/
+/env

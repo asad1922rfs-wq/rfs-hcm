@@ -7,3 +7,5 @@ node_modules
 docker/backups
 coverage
 storage
+deploy-keys
+env
