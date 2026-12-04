@@ -86,6 +86,14 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     rateBoard(),
   ]);
   const rows = all.filter((r) => (!dept || r.department === dept) && (!status || r.status === status));
+  // ID column: 1, 2, 3… per month, oldest first (rows arrive newest first).
+  const seq = new Map<string, number>();
+  const perMonth = new Map<string, number>();
+  for (const r of [...rows].reverse()) {
+    const m = r.saleDate.slice(0, 7);
+    perMonth.set(m, (perMonth.get(m) ?? 0) + 1);
+    seq.set(r.id, perMonth.get(m)!);
+  }
   // The table shows PAGE_SIZE sales at a time; the totals below it still cover the whole period.
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1));
@@ -260,7 +268,10 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                 const m = (x: number) => formatMoney(x, r.receivedCurrency);
                 return (
                   <TableRow key={r.id} className="align-top">
-                    <TableCell className="whitespace-nowrap font-medium">{r.milestoneId ?? formatDate(d0(r.saleDate)).slice(0, 6)}</TableCell>
+                    <TableCell className="whitespace-nowrap font-medium">
+                      {seq.get(r.id)}
+                      {r.milestoneId && <div className="text-[11px] font-normal text-muted-foreground">{r.milestoneId}</div>}
+                    </TableCell>
                     <TableCell>
                       <div className="font-medium">{r.client}</div>
                       {scope === "all" && salespersonLabel(r.ownerName, r.notes) && <div className="text-xs text-muted-foreground">{salespersonLabel(r.ownerName, r.notes)}</div>}
