@@ -21,7 +21,7 @@ export function DailyNetChart({ data }: { data: { day: string; front: number; fr
           <YAxis {...axis} tickFormatter={usd} width={64} />
           <Tooltip cursor={{ fill: "var(--muted)" }} contentStyle={tooltipStyle} formatter={(v, name) => [usd2(Number(v)), String(name)]} />
           <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" />
-          <Bar dataKey="front" name="Front Sales (received)" stackId="r" fill={SALES_COLORS.front} maxBarSize={28} />
+          <Bar dataKey="front" name="Sales (received)" stackId="r" fill={SALES_COLORS.front} maxBarSize={28} />
           <Bar dataKey="freelance" name="Freelance (received)" stackId="r" fill={SALES_COLORS.freelance} radius={[4, 4, 0, 0]} maxBarSize={28} />
           <Bar dataKey="pipeline" name="Pipeline" fill={SALES_COLORS.pipeline} fillOpacity={0.45} radius={[4, 4, 0, 0]} maxBarSize={14} />
         </BarChart>
@@ -33,7 +33,7 @@ export function DailyNetChart({ data }: { data: { day: string; front: number; fr
 /** Donut: share of received net revenue per department. */
 export function DepartmentDonut({ front, freelance }: { front: number; freelance: number }) {
   const data = [
-    { name: "Front Sales", value: front, fill: SALES_COLORS.front },
+    { name: "Sales", value: front, fill: SALES_COLORS.front },
     { name: "Freelance", value: freelance, fill: SALES_COLORS.freelance },
   ];
   const total = front + freelance;

@@ -14,7 +14,7 @@ import {
 import { formatDate } from "@/lib/format";
 import { todayInPKT, toDateOnlyString } from "@/lib/dates";
 
-// Daily multi-currency sales for the Front Sales and Freelance (Platform) departments, standardised to USD.
+// Daily multi-currency sales for the Sales and Freelance (Platform) departments, standardised to USD.
 // Access: "all" sees and manages every sale and locks months; "self" (sales staff) sees and manages only the sales
 // they own (ownerEmployeeId), and only in months that are not locked.
 
@@ -460,7 +460,7 @@ function departmentSheet(wb: ExcelJS.Workbook, name: string, title: string, peri
   if (pipe.length) subtotal(ws, `Pipeline — to be confirmed / ongoing (${n(pipe)})`, pipe, "FFFEF3C7");
 }
 
-/** Month-end (or any range) workbook: Front Sales, Freelance (Platform), Grand Summary — within the actor's scope. */
+/** Month-end (or any range) workbook: Sales, Freelance (Platform), Grand Summary — within the actor's scope. */
 export async function salesWorkbook(actor: Actor, from: string, to: string): Promise<ReportFile> {
   assertPermission(actor, "sales.read", "self");
   if (from > to) throw new AppError("The start date is after the end date.");
@@ -468,7 +468,7 @@ export async function salesWorkbook(actor: Actor, from: string, to: string): Pro
   const mine = salesScope(actor) === "self";
   const period = `${formatDate(d0(from))} – ${formatDate(d0(to))}${mine ? ` · ${actor.displayName}'s sales` : ""} · all totals in USD`;
   const wb = newWorkbook();
-  departmentSheet(wb, "Front Sales", "Front Sales", period, company, rows.filter((r) => r.department === "FRONT"));
+  departmentSheet(wb, "Sales", "Sales", period, company, rows.filter((r) => r.department === "FRONT"));
   departmentSheet(wb, "Freelance (Platform)", "Freelance (Platform) Sales", period, company, rows.filter((r) => r.department === "FREELANCE"));
 
   const s = summarise(rows);
@@ -496,7 +496,7 @@ export async function salesWorkbook(actor: Actor, from: string, to: string): Pro
   total.eachCell((c) => (c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD1FAE5" } }));
   ws.addRow([]);
   ws.addRow(["Pipeline (not yet received)"]).font = { bold: true };
-  line("Front Sales — to be confirmed / ongoing", s.pipelineByDept.FRONT, false);
+  line("Sales — to be confirmed / ongoing", s.pipelineByDept.FRONT, false);
   line("Freelance — to be confirmed / ongoing", s.pipelineByDept.FREELANCE, false);
   line("Total pipeline", s.pipeline, false).font = { bold: true };
 

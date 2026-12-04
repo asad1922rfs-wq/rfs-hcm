@@ -1,9 +1,9 @@
-// Multi-currency sales tracking (Front Sales and Freelance): departments, currencies, statuses and the USD net calculation.
+// Multi-currency sales tracking (Sales and Freelance): departments, currencies, statuses and the USD net calculation.
 // Tax, VAT and fees are entered in the sale's own currency and converted with the same snapshot rate as the gross.
 
 export const SALES_DEPARTMENTS = ["FRONT", "FREELANCE"] as const;
 export type SalesDepartment = (typeof SALES_DEPARTMENTS)[number];
-export const SALES_DEPARTMENT_LABEL: Record<SalesDepartment, string> = { FRONT: "Front Sales", FREELANCE: "Freelance (Platform)" };
+export const SALES_DEPARTMENT_LABEL: Record<SalesDepartment, string> = { FRONT: "Sales", FREELANCE: "Freelance (Platform)" };
 
 export const SALE_CURRENCIES = ["USD", "GBP", "EUR"] as const;
 export type SaleCurrency = (typeof SALE_CURRENCIES)[number];
