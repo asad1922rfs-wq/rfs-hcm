@@ -130,7 +130,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         description={
           scope === "self"
             ? "Your sales only. Add each sale in its billing currency; the USD rate is saved with it. Locked months can no longer be changed."
-            : "Sales and Freelance (Platform), entered in GBP, EUR or USD. Each entry keeps the USD rate from when it was saved; all totals are in USD. Only Received sales count as revenue."
+            : "Front Sales and Freelance (Platform), entered in GBP, EUR or USD. Each entry keeps the USD rate from when it was saved; all totals are in USD. Only Received sales count as revenue."
         }
         actions={
           <>
@@ -178,7 +178,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
 
       <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Net revenue (received)" value={formatUSD(s.combined.netUsd)} hint={trend(s.combined.netUsd, p.combined.netUsd)} icon={TrendingUp} tone="success" />
-        <StatCard label="Sales · received" value={formatUSD(s.byDept.FRONT.netUsd)} hint={`${s.byDept.FRONT.count} sales · pipeline ${formatUSD(s.pipelineByDept.FRONT.netUsd)}`} icon={Store} tone="warning" />
+        <StatCard label="Front Sales · received" value={formatUSD(s.byDept.FRONT.netUsd)} hint={`${s.byDept.FRONT.count} sales · pipeline ${formatUSD(s.pipelineByDept.FRONT.netUsd)}`} icon={Store} tone="warning" />
         <StatCard label="Freelance · received" value={formatUSD(s.byDept.FREELANCE.netUsd)} hint={`${s.byDept.FREELANCE.count} sales · pipeline ${formatUSD(s.pipelineByDept.FREELANCE.netUsd)}`} icon={Globe2} tone="info" />
         <StatCard label="Pipeline (pending + ongoing)" value={formatUSD(s.pipeline.netUsd)} hint={`${s.byStatus.PENDING.count} to be confirmed · ${s.byStatus.ONGOING.count} ongoing`} icon={Clock3} tone="default" />
       </section>
@@ -221,7 +221,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
 
       <nav className="flex flex-wrap gap-1 border-b">
         {tab(undefined, "All", countFor())}
-        {tab("FRONT", "Sales", countFor("FRONT"))}
+        {tab("FRONT", "Front Sales", countFor("FRONT"))}
         {tab("FREELANCE", "Freelance (Platform)", countFor("FREELANCE"))}
       </nav>
 
@@ -290,7 +290,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
               })}
             </TableBody>
             <TableFooter>
-              {(!dept || dept === "FRONT") && s.byDept.FRONT.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Sales — received" t={s.byDept.FRONT} span={span} />}
+              {(!dept || dept === "FRONT") && s.byDept.FRONT.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Front Sales — received" t={s.byDept.FRONT} span={span} />}
               {(!dept || dept === "FREELANCE") && s.byDept.FREELANCE.count > 0 && (!status || status === "RECEIVED") && <SubtotalRow label="Freelance — received" t={s.byDept.FREELANCE} span={span} />}
               {!dept && (!status || status === "RECEIVED") && <SubtotalRow label="Combined net revenue (received)" t={s.combined} span={span} />}
               {!dept && status !== "RECEIVED" && s.pipeline.count > 0 && <SubtotalRow label="Pipeline — to be confirmed / ongoing" t={s.pipeline} span={span} />}
