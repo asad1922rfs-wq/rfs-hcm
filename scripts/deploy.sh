@@ -53,6 +53,17 @@ fi
 echo "==> Uploading"
 tar -C "$STAGE" -czf - nodejs | "${SSH[@]}" "set -e; cd $DEPLOY_DIR; rm -rf versions/.incoming-$SHA; mkdir -p versions/.incoming-$SHA; tar -xzf - -C versions/.incoming-$SHA"
 
+# Migrations run from this PC through an SSH tunnel: the shared host may not execute Prisma's engine binaries.
+echo "==> Applying database migrations (SSH tunnel)"
+REMOTE_DB_URL=$("${SSH[@]}" "grep '^DATABASE_URL=' $DEPLOY_DIR/config/.env" | sed "s/^DATABASE_URL=//; s/\r\$//; s/^[\"']//; s/[\"']\$//")
+TUNNEL_PORT=3308
+"${SSH[@]}" -N -o ExitOnForwardFailure=yes -L "$TUNNEL_PORT:127.0.0.1:3306" &
+TUNNEL_PID=$!
+trap 'kill $TUNNEL_PID 2>/dev/null; rm -rf "$STAGE"' EXIT
+for i in $(seq 1 20); do (exec 3<>"/dev/tcp/127.0.0.1/$TUNNEL_PORT") 2>/dev/null && break; sleep 1; done
+DATABASE_URL=$(printf '%s' "$REMOTE_DB_URL" | sed "s#@[^/@]*/#@127.0.0.1:$TUNNEL_PORT/#") npx prisma migrate deploy
+kill $TUNNEL_PID 2>/dev/null || true
+
 echo "==> Activating on the server"
 "${SSH[@]}" "bash -s" <<REMOTE
 set -euo pipefail
@@ -73,13 +84,11 @@ mkdir -p \$IN/nodejs/tmp \$IN/public_html
 cp \$CUR/.metadata.json \$IN/
 cp \$CUR/public_html/.htaccess \$IN/public_html/
 
-set -a; . ./config/.env; set +a
 cd \$IN/nodejs
 if [ -d prisma-client ]; then
   echo "Installing the new Prisma client (replaces the hard links, older versions keep theirs)"
   rm -rf node_modules/.prisma/client && mv prisma-client node_modules/.prisma/client
 fi
-npx -y prisma@6.19.3 migrate deploy --schema prisma/schema.prisma
 cd - >/dev/null
 
 rm -rf \$NEW
